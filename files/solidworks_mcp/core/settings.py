@@ -34,7 +34,7 @@ DEFAULTS = {
     "dialog_check_after_s": 5,      # after this long a running call is checked for a SolidWorks dialog
     "dialog_poll_s": 1,             # how often the server looks at a running call
     "groups": {},                   # switch tool groups on or off, e.g. {"assembly": false}
-    "protected_paths": [],          # folders no tool ever writes into (a project, a vault)
+    "protected_paths": [r"C:\AESI"],  # folders no tool ever writes into (C:\AESI is read-only SOLIDWORKS PDM vault)
     "lock_wait_s": 10,              # a call waits this long for another chat's call before it is refused
     "max_result_chars": 40000,      # a longer tool result is cut (about 10k tokens); 0 = no limit
     "know_how": True,               # the know-how: summary sent at start-up and solidworks_guide (false: a run without it)
