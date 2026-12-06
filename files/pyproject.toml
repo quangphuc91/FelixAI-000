@@ -27,3 +27,8 @@ include = ["solidworks_mcp*"]
 
 [tool.setuptools.package-data]
 "solidworks_mcp" = ["know_how.md"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
