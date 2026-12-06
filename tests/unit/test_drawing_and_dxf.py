@@ -93,28 +93,34 @@ def test_drawing_table_box_handles_all_four_anchors():
     assert dwg.table_box(FakeTable(4)) == pytest.approx((0.10, 0.10, 0.20, 0.14))  # bottom-right
 
 
-@pytest.mark.xfail(strict=True, reason="M2 bug: _corner_holds_a_view returns False when horizontal='left', vertical='above' (main view in bottom-right)")
 def test_corner_holds_a_view_detects_bottom_right_main_view():
-    # In 3rd-angle with end_view="left": horizontal="left", vertical="above" -> main view sits at bottom-right!
+    # Only (right, below) leaves the isometric free cell in bottom-right; every other combo puts a view there.
+    assert drawings_tool._corner_holds_a_view("right", "below") is False
     assert drawings_tool._corner_holds_a_view("left", "above") is True
+    assert drawings_tool._corner_holds_a_view("left", "below") is True
+    assert drawings_tool._corner_holds_a_view("right", "above") is True
 
 
-@pytest.mark.xfail(strict=True, reason="M2 bug: dangling_dimensions multiplies angular radian SystemValue by 1000 instead of converting to degrees")
 def test_dangling_dimensions_reports_angular_value_in_degrees():
     angle_rad = math.pi / 4  # 45 degrees
     fake_dim = SimpleNamespace(FullName="D1@Sketch1", SystemValue=angle_rad)
-    fake_display = SimpleNamespace(
-        Type2=3,  # angular
-        IsDangling=lambda: True,
-        GetDimension2=lambda idx: fake_dim,
-    )
-    fake_view = SimpleNamespace(
-        Name="Drawing View1",
-        GetFirstDisplayDimension5=lambda: fake_display,
-        GetNextDisplayDimension5=lambda d: None,
-    )
-    rows = dwg.dangling_dimensions([fake_view])
+
+    class FakeDisplay:
+        Type2 = 3  # angular
+
+        def GetAnnotation(self):
+            return SimpleNamespace(IsDangling=True)
+
+        def GetDimension2(self, idx):
+            return fake_dim
+
+    fake_view = SimpleNamespace(Name="Drawing View1", GetDisplayDimensions=[FakeDisplay()])
+    fake_drawing = SimpleNamespace(Sheet=lambda name: SimpleNamespace(GetViews=[fake_view]))
+
+    rows = dwg.dangling_dimensions(fake_drawing, "Sheet1")
+    assert len(rows) == 1
     assert rows[0]["value"] == pytest.approx(45.0)
+    assert rows[0]["unit"] == "deg"
 
 
 # ---------------------------------------------------------------- Pure-Python DXF Layer Rewriter

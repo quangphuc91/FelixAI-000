@@ -62,15 +62,15 @@ def test_apps_skips_jsonc_file_with_comments_without_corrupting_it(tmp_path):
     assert cfg.read_text(encoding="utf-8") == original
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="M2 bug: apps.gemini_installed() and antigravity_installed() both treat shared ~/.gemini dir as proof of install",
-)
-def test_apps_gemini_installed_does_not_false_positive_from_antigravity_only(tmp_path):
+def test_apps_gemini_and_antigravity_do_not_false_positive_on_shared_dot_gemini(tmp_path):
     # Only Antigravity's .gemini/config/mcp_config.json exists, no gemini CLI on PATH
-    (tmp_path / ".gemini" / "config").mkdir(parents=True)
+    cfg_dir = tmp_path / ".gemini" / "config"
+    cfg_dir.mkdir(parents=True)
+    (cfg_dir / "mcp_config.json").write_text("{}", encoding="utf-8")
     env = {"USERPROFILE": str(tmp_path), "LOCALAPPDATA": str(tmp_path / "local"), "PATH": ""}
-    assert apps.gemini_installed(env) is False
+    assert apps.gemini_installed(env) is None
+    assert apps.antigravity_installed(env) == str(cfg_dir / "mcp_config.json")
+    assert apps.is_ours("not-a-dict", str(tmp_path)) is False
 
 
 # ---------------------------------------------------------------- doctor.py
@@ -97,3 +97,9 @@ def test_doctor_redact_scrubs_user_paths_username_and_computername():
 def test_doctor_check_volume_matches_40x20x10_block_minus_6mm_through_hole():
     expected = 40.0 * 20.0 * 10.0 - math.pi * (3.0 ** 2) * 10.0
     assert doctor.check_volume_mm3() == pytest.approx(expected, abs=1e-9)
+
+
+def test_doctor_read_json_handles_utf8_bom(tmp_path):
+    p = tmp_path / "bom.json"
+    p.write_bytes(b'\xef\xbb\xbf{"mcpServers": {}}')
+    assert doctor._read_json(str(p)) == {"mcpServers": {}}

@@ -31,22 +31,21 @@ def test_assembly_mate_rows_and_error_codes_recurse_into_mate_folders():
     assert core_asm.mate_error_codes(asm) == {"Coincident1": 12}
 
 
-@pytest.mark.xfail(strict=True, reason="M2 P1 bug: tools/materials.py permanently caches [] when loaded before SW connects on non-default path")
 def test_materials_cache_is_not_poisoned_by_empty_lookup(monkeypatch, tmp_path):
     monkeypatch.setattr(materials_tool, "_cache", None)
     # First call: no database files found
     monkeypatch.setattr(materials_tool, "_database_files", lambda exe: [])
     assert materials_tool._load(None) == []
 
-    # Second call: valid .sldmat file now discoverable after SW connects
+    # Second call: valid .sldmat file now discoverable after SW connects (also checks XML entity unescape)
     mat_file = tmp_path / "solidworks materials.sldmat"
     mat_file.write_text(
-        '<classification name="Steel"><material name="AISI 304"><DENS value="8000"/></material></classification>',
+        '<classification name="Steel &amp; Iron"><material name="AISI 304"><DENS value="8000"/></material></classification>',
         encoding="utf-8",
     )
     monkeypatch.setattr(materials_tool, "_database_files", lambda exe: [str(mat_file)])
     loaded = materials_tool._load(r"C:\CustomSW\SLDWORKS.exe")
-    assert any(m["name"] == "AISI 304" for m in loaded)
+    assert any(m["name"] == "AISI 304" and m["category"] == "Steel & Iron" for m in loaded)
 
 
 def test_add_sketch_relation_double_origin_raises_tool_error():

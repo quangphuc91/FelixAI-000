@@ -135,8 +135,11 @@ def dangling_dimensions(drawing, name: str) -> List[Dict]:
             try:
                 if bool(value(value(display, "GetAnnotation"), "IsDangling")):
                     dim = display.GetDimension2(0)
+                    kind = DIM_KINDS.get(int(value(display, "Type2")), "linear")
+                    raw_val = float(dim.SystemValue)
+                    val = round(math.degrees(raw_val), 4) if kind == "angular" else round(raw_val * 1000, 4)
                     found.append({"view": str(view.Name), "dimension": str(dim.FullName).split("@")[0],
-                                  "value": round(float(dim.SystemValue) * 1000, 4)})
+                                  "value": val, "unit": "deg" if kind == "angular" else "mm"})
             except Exception as e:
                 logger.debug(f"Dangling check of a dimension in {view.Name}: {e}")
     return found

@@ -41,7 +41,9 @@ def entry(install_dir: str) -> Dict:
 
 
 def is_ours(existing: Optional[Dict], install_dir: str) -> bool:
-    command = str((existing or {}).get("command", ""))
+    if not isinstance(existing, dict):
+        return False
+    command = str(existing.get("command", ""))
     root = os.path.normcase(os.path.abspath(install_dir)).rstrip("\\/") + os.sep
     return os.path.normcase(os.path.abspath(command)).startswith(root) if command else False
 
@@ -225,23 +227,34 @@ def _on_path(name: str, env) -> Optional[str]:
 
 
 def gemini_installed(env=None) -> Optional[str]:
-    """Where Gemini CLI is, or None: its .gemini folder (it has run) or the gemini command (never run yet)."""
+    """Where Gemini CLI is, or None: its settings.json (it has run) or the gemini command (never run yet).
+    Does not treat a bare ~/.gemini folder as proof, since Antigravity shares ~/.gemini."""
     env = os.environ if env is None else env
-    folder = os.path.dirname(gemini_settings(env))
-    return folder if os.path.isdir(folder) else _on_path("gemini", env)
+    settings_file = gemini_settings(env)
+    return settings_file if os.path.isfile(settings_file) else _on_path("gemini", env)
 
 
 def antigravity_installed(env=None) -> Optional[str]:
     """Where Antigravity is, or None: the app (its user installer puts it in %LOCALAPPDATA%\\Programs\\
-    Antigravity), the agy command, or the user's .gemini folder (one of them has run)."""
+    Antigravity), the agy command, its mcp_config.json, or a legacy antigravity folder under ~/.gemini."""
     env = os.environ if env is None else env
     app = os.path.join(env.get("LOCALAPPDATA", ""), "Programs", "Antigravity", "Antigravity.exe")
     agy = os.path.join(env.get("LOCALAPPDATA", ""), "agy", "bin", "agy.exe")
-    folder = os.path.dirname(os.path.dirname(antigravity_config(env)))
+    cfg = antigravity_config(env)
+    gemini_dir = os.path.dirname(os.path.dirname(cfg))
     for found in (app, agy):
         if env.get("LOCALAPPDATA") and os.path.isfile(found):
             return found
-    return _on_path("agy", env) or (folder if os.path.isdir(folder) else None)
+    on_path = _on_path("agy", env)
+    if on_path:
+        return on_path
+    if os.path.isfile(cfg):
+        return cfg
+    for sub, _ in ANTIGRAVITY_LEGACY:
+        legacy_dir = os.path.join(gemini_dir, sub)
+        if os.path.isdir(legacy_dir):
+            return legacy_dir
+    return None
 
 
 def vscode_installed(env=None) -> Optional[str]:

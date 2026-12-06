@@ -53,18 +53,21 @@ def _load(exe_path: str = "auto") -> list:
             continue
         database = os.path.splitext(os.path.basename(path))[0]
         category, current = "", None
+        import html
         for m in _TOKEN.finditer(text):
             if m.group(1) is not None:
-                category = m.group(1)
+                category = html.unescape(m.group(1))
             elif m.group(2) is not None:
-                current = {"name": m.group(2), "category": category, "database": database, "database_path": path}
+                current = {"name": html.unescape(m.group(2)), "category": category, "database": database,
+                           "database_path": path}
                 rows.append(current)
             elif current is not None and "density_kg_m3" not in current:
                 try:
                     current["density_kg_m3"] = round(float(m.group(3)), 2)
                 except ValueError:
                     pass
-    _cache = rows
+    if rows:
+        _cache = rows
     return rows
 
 

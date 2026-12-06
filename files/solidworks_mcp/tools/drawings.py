@@ -121,8 +121,8 @@ def _slots(plan: dict, first_angle: bool, end_view):
 
 
 def _corner_holds_a_view(horizontal: str, vertical: str) -> bool:
-    """True when a projected view (not the isometric's free cell) lands in the bottom right corner."""
-    return (horizontal == "left" and vertical == "below") or (horizontal == "right" and vertical == "above")
+    """True when any orthographic view (main, end or third — not the isometric's free cell) lands in the bottom right corner."""
+    return not (horizontal == "right" and vertical == "below")
 
 
 def _grid(plan: dict, factor: float, sheet_w: float, sheet_h: float, horizontal: str, vertical: str, spread: bool,
@@ -1033,6 +1033,7 @@ def move_drawing_view(ctx, view, x_sheet, y_sheet, keep_alignment=True, unit=Non
         sw.drawing.sw_remove_alignment(target)
         alignment = "broken"
     sw.drawing.sw_place_view(target, position[0] + dx, position[1] + dy)
+    sw.drawing.sw_refresh_views(drawing)
     sw.common.sw_redraw(drawing)
     after = boxes()
     # only the views this move shifted: one that was already off the sheet does not block it
@@ -1042,6 +1043,7 @@ def move_drawing_view(ctx, view, x_sheet, y_sheet, keep_alignment=True, unit=Non
         sw.drawing.sw_place_view(target, position[0], position[1])
         if alignment == "broken":
             sw.drawing.sw_default_alignment(target)
+        sw.drawing.sw_refresh_views(drawing)
         sw.common.sw_redraw(drawing)
         raise ToolError(f"Not moved: {', '.join(off)} would leave the {sheet_w * 1000:g} x {sheet_h * 1000:g} mm sheet. "
                         f"Choose a centre further inside.", Err.INPUT, {"off_sheet": off})

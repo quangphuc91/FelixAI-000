@@ -48,7 +48,8 @@ def export_step(ctx, filepath, protocol="AP214"):
     stamp_before = os.path.getmtime(path) if os.path.exists(path) else None
     saved, errors = sw.export.sw_save_step_copy(ctx.app, doc, path, key == "AP214")
 
-    written = saved and os.path.isfile(path) and os.path.getsize(path) > 0
+    written = (saved and os.path.isfile(path) and os.path.getsize(path) > 0
+               and (stamp_before is None or os.path.getmtime(path) != stamp_before))
     header = b""
     if written:
         with open(path, "rb") as f:
@@ -200,8 +201,8 @@ def export_stl(ctx, filepath, resolution=None, deviation=None, angle=None, file_
     stamp_before = os.path.getmtime(path) if os.path.exists(path) else None
     saved, errors, restored = sw.export.sw_save_stl_copy(ctx.app, doc, path, quality, kind == "binary",
                                                          STL_UNIT_CODES[out_unit], deviation_m, angle_rad)
-    written = saved and os.path.isfile(path) and os.path.getsize(path) > 0 \
-        and os.path.getmtime(path) != stamp_before      # an old file must not pass for the new one
+    written = (saved and os.path.isfile(path) and os.path.getsize(path) > 0
+               and os.path.getmtime(path) != stamp_before)      # an old file must not pass for the new one
     found = _stl_triangles(path) if written else None
     if not found or not found[1]:
         if found:

@@ -241,7 +241,7 @@ def check_app_configs(r: Report, env=None, problem=entry_problem):
 
 def _read_json(path):
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:
             return json.load(f)
     except (OSError, ValueError):
         return None
