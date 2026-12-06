@@ -268,6 +268,8 @@ def close_and_select_sketch(doc) -> tuple:
             if active is not None:
                 sk.define_before_closing(doc, active)       # a part's sketch is fully defined, as close_sketch does
                 doc.SketchManager.InsertSketch(True)
+        except ToolError:
+            raise
         except Exception:
             try:
                 doc.InsertSketch2(True)
@@ -310,6 +312,8 @@ def close_open_sketch(doc) -> None:
         if active is not None:
             sk.define_before_closing(doc, active)           # a part's sketch is fully defined, as close_sketch does
             doc.SketchManager.InsertSketch(True)
+    except ToolError:
+        raise
     except Exception:
         pass
     doc.ClearSelection2(True)

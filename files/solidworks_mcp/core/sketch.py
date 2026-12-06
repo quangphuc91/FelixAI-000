@@ -474,7 +474,11 @@ def apply_sizes(doc, sketch) -> List[tuple]:
             continue
         if taken is None:                                               # read once: then ours are added
             taken = {r[0].split("@")[0] for r in _dimension_rows(sketch)}
-        kept.append((_name_drawn(dim, sketch, taken), float(dim.SystemValue)))     # ours: DrawnN
+        try:
+            is_angle = int(value(dim, "GetType")) == 1
+        except Exception:
+            is_angle = "other" in item
+        kept.append((_name_drawn(dim, sketch, taken), float(dim.SystemValue), is_angle))     # ours: DrawnN
     return kept
 
 
@@ -829,10 +833,10 @@ def renumbered(before: List[tuple], after: List[tuple]) -> Dict[int, Optional[in
 def auto_define(doc, sketch) -> Dict:
     """Fully define the open sketch: first the drawn shapes' own sizes that are still free (the user's numbers),
     then the rest from the origin (neutral relations, baseline dimensions), and say exactly what each added:
-    {"sizes": [(name, metres, False)], "code": swAutodimStatus_e (0 = done), "dimensions": [(name, metres or
-    radians, angle?)] SolidWorks added, "relations": {kind: count}, "status", "defined", "free"}."""
+    {"sizes": [(name, metres or radians, angle?)], "code": swAutodimStatus_e (0 = done), "dimensions": [(name,
+    metres or radians, angle?)] SolidWorks added, "relations": {kind: count}, "status", "defined", "free"}."""
     from .sw import sketches as sw_sketches
-    sizes = [(n, v, False) for n, v in apply_sizes(doc, sketch)]
+    sizes = list(apply_sizes(doc, sketch))
     before, kinds_before = {r[0] for r in _dimension_rows(sketch)}, _relation_kinds(sketch)
     code = 0
     if not defined(doc, sketch)[0] or free_centerlines(sketch):
@@ -889,10 +893,13 @@ def define_before_closing(doc, sketch) -> None:
         if int(value(doc, "GetType")) != 1 or defined(doc, sketch)[0] or status(sketch) != "under_defined":
             forget_sizes(doc, sketch)
             return
-        sizes = [{"name": n, "value": round(units.from_m(v), 4), "unit": units.label(None)}
-                 for n, v in apply_sizes(doc, sketch)]
+        sizes = [{"name": n,
+                  "value": round(math.degrees(v), 4) if is_angle else round(units.from_m(v), 4),
+                  "unit": "deg" if is_angle else units.label(None)}
+                 for n, v, is_angle in apply_sizes(doc, sketch)]
         if sizes:
-            _last_define.update(sketch=str(sketch.Name), text=f"its drawn sizes became {listed(sizes)}")
+            _last_define.update(doc=doc_title(doc), sketch=str(sketch.Name),
+                                text=f"its drawn sizes became {listed(sizes)}")
     except Exception as e:
         logger.debug(f"Could not dimension the drawn sizes before closing: {e}")
 
@@ -939,8 +946,10 @@ def require_defined(doc, name: str) -> str:
                         f"resort (tell the user what it added); close_sketch, and try again.",
                         Err.SKETCH, {"sketch": name, "status": state, "free_entities": free["ids"],
                                      "free_points": free["points"]})
-    if _last_define.get("sketch") == name:
-        return f". {name}: {_last_define['text']}"
+    if _last_define.get("sketch") == name and _last_define.get("doc") in (None, doc_title(doc)):
+        text = _last_define["text"]
+        _last_define.clear()
+        return f". {name}: {text}"
     return ""
 
 

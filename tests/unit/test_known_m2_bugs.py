@@ -49,7 +49,6 @@ def test_materials_cache_is_not_poisoned_by_empty_lookup(monkeypatch, tmp_path):
     assert any(m["name"] == "AISI 304" for m in loaded)
 
 
-@pytest.mark.xfail(strict=True, reason="M2 P1 bug: add_sketch_relation(['origin', 'origin']) raises unhandled StopIteration instead of ToolError")
 def test_add_sketch_relation_double_origin_raises_tool_error():
     fake_sketch = SimpleNamespace(Name="Sketch1", GetSketchSegments=lambda: [])
     doc = FakeDoc(title="Part1", doc_type=1, active_sketch=fake_sketch)
@@ -60,21 +59,23 @@ def test_add_sketch_relation_double_origin_raises_tool_error():
     assert exc.value.code == Err.INPUT
 
 
-@pytest.mark.xfail(strict=True, reason="M2 P1 bug: core/sketch.py _last_define is never cleared and is not scoped by document")
 def test_sketch_require_defined_does_not_leak_last_define_across_documents():
     def _defined_sketch_doc(title: str):
-        sk = SimpleNamespace(Name="Sketch1", GetConstrainedStatus=lambda: 3)
+        sk = SimpleNamespace(Name="Sketch1", GetConstrainedStatus=3)
         feat = FakeFeature("Sketch1", "ProfileFeature", specific=sk)
         return FakeDoc(title=title, doc_type=1, features=[feat])
 
     doc_a = _defined_sketch_doc("PartA.SLDPRT")
     doc_b = _defined_sketch_doc("PartB.SLDPRT")
-    core_sketch._last_define.update(sketch="Sketch1", text="its drawn sizes became Drawn1 = 10 mm")
+    core_sketch._last_define.update(doc="PartA.SLDPRT", sketch="Sketch1", text="its drawn sizes became Drawn1 = 10 mm")
 
+    # Wrong doc does not consume or receive PartA's note
+    assert core_sketch.require_defined(doc_b, "Sketch1") == ""
+    # Right doc receives it once and consumes it
     note_a = core_sketch.require_defined(doc_a, "Sketch1")
     assert "Drawn1" in note_a
-    # Reading on a completely different document (or second call) must NOT leak PartA's note!
-    assert core_sketch.require_defined(doc_b, "Sketch1") == ""
+    # Second call on same doc does not repeat stale note
+    assert core_sketch.require_defined(doc_a, "Sketch1") == ""
 
 
 def test_cut_extrude_and_extrude_sketch_omit_default_blind_in_schema():
@@ -83,3 +84,17 @@ def test_cut_extrude_and_extrude_sketch_omit_default_blind_in_schema():
     for tool_name in ("extrude_sketch", "cut_extrude"):
         prop = registry.TOOLS[tool_name].schema["properties"]["end_condition"]
         assert "default" not in prop
+
+
+def test_define_before_closing_formats_angular_drawn_sizes_in_degrees(monkeypatch):
+    import math
+
+    sk = SimpleNamespace(Name="Sketch1", GetConstrainedStatus=2)
+    doc = FakeDoc(title="SlotPart.SLDPRT", doc_type=1, active_sketch=sk)
+    monkeypatch.setattr(core_sketch, "defined", lambda d, s: (False, {"ids": [1], "points": 0}))
+    monkeypatch.setattr(core_sketch, "apply_sizes", lambda d, s: [("Drawn1", math.pi / 6, True), ("Drawn2", 0.02, False)])
+
+    core_sketch.define_before_closing(doc, sk)
+    assert core_sketch._last_define["doc"] == "SlotPart.SLDPRT"
+    assert "Drawn1 = 30.0 deg" in core_sketch._last_define["text"]
+    assert "Drawn2 = 20.0 mm" in core_sketch._last_define["text"]

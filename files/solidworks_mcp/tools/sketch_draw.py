@@ -427,7 +427,8 @@ def draw_slot(ctx, x, y, centre_distance, width, angle=None, unit=None):
     note = sk.new_entity_ids(doc, sketch, before, data,
                              created=[centreline] + arcs + lines + ([reference] if reference else []))
     if reference:
-        half = turn / 2 if abs(math.remainder(degrees, 360.0)) <= 180 else turn / 2 + math.pi
+        signed_turn = math.radians(math.remainder(degrees, 360.0))
+        half = signed_turn / 2
         sk.pend_size(doc, sketch, ctx.app, centreline, ends[0][0] + math.cos(half) * length_m / 3,
                      ends[0][1] + math.sin(half) * length_m / 3, other=reference)
         data["angle_reference"] = True

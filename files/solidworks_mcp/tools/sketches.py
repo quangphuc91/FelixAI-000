@@ -209,8 +209,10 @@ def close_sketch(ctx):
         if state == "under_defined" and not done:
             # the drawn sizes become dimensions where still free (the user's numbers); nothing from the origin:
             # what is still free is reported, for the AI to dimension from the references the user named
-            sizes = [{"name": n, "value": round(ctx.from_m(v, None), 4), "unit": units.label(None)}
-                     for n, v in sk.apply_sizes(doc, sketch)]
+            sizes = [{"name": n,
+                      "value": round(math.degrees(v), 4) if is_angle else round(ctx.from_m(v, None), 4),
+                      "unit": "deg" if is_angle else units.label(None)}
+                     for n, v, is_angle in sk.apply_sizes(doc, sketch)]
             if sizes:
                 data["size_dimensions"] = sizes
                 note = f". Its drawn sizes became {sk.listed(sizes)}"

@@ -381,7 +381,9 @@ def _add_sketch_relation(ctx, relation, entities, unit):
     # a point drawn on the origin is tied to it already (the draw tools do it): coincident again is not an error
     refs = [str(e).strip().lower() for e in (entities if isinstance(entities, (list, tuple)) else [entities])]
     if key == "coincident" and len(refs) == 2 and "origin" in refs:
-        other = next(r for r in refs if r != "origin")
+        other = next((r for r in refs if r != "origin"), None)
+        if other is None:
+            raise ToolError("'coincident' needs a sketch entity and 'origin', not 'origin' twice", Err.INPUT)
         point = _ref_point(doc, sketch, other)
         if point is not None and math.hypot(float(point.X), float(point.Y)) <= sk.JOIN_TOLERANCE_M and \
                 _on_origin(sketch, point):
@@ -425,7 +427,7 @@ def _add_sketch_relation(ctx, relation, entities, unit):
         def again() -> bool:
             """Add the relation again (a Drawn size on its entities was taken out): True when it holds."""
             count = sk.relation_count(sketch)
-            _select_refs(doc, sketch, entity_list, ctx)
+            _select_refs(doc, sketch, entity_list, ctx, unit)
             doc.SketchAddConstraints(constraint)
             sw.common.sw_clear_selection(doc)
             if sk.status(sketch) in sk.BROKEN:
