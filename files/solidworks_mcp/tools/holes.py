@@ -322,7 +322,13 @@ def hole_wizard(ctx, size, hole_type="simple", standard=None, x=None, y=None, z=
     # the tap drill to `depth`, the thread 1 x D deep.
     attempts = KNOWN_GOOD.get(kind, (-1, 0))
     if kind == "tapped":
-        attempts = (0, -1) if through else ([thread_diameter_m] + [-1] * 11, -1, 0)
+        thread_end = 1 if through else 0
+        attempts = (
+            [thread_diameter_m] + [-1] * 11,
+            [thread_diameter_m, -1, -1, -1, -1, -1, -1, -1, 0, thread_end, -1, -1],
+            0,
+            -1,
+        )
     feat, had_rebuild_error = None, False
     for v in attempts:
         if not sw.holes.sw_select_face_at(doc, face, x_m, y_m, z_m):
@@ -333,6 +339,11 @@ def hole_wizard(ctx, size, hole_type="simple", standard=None, x=None, y=None, z=
         if candidate is None or model.feature_error(candidate):
             if candidate is not None:
                 had_rebuild_error = True
+                try:
+                    logger.debug(f"HoleWizard5 ({std_key} {kind} {size_text}, v={v}) error code: "
+                                 f"{int(value(candidate, 'GetErrorCode'))}")
+                except Exception:
+                    pass
             remove_new()
             # the face object may be stale after the delete: find it again
             refreshed = [f for dist, f in geometry.faces_at_point(doc, x_m, y_m, z_m)
