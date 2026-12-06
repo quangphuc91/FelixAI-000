@@ -181,11 +181,26 @@ def sw_insert_hole_table(drawing, view, origin_obj, origin_sheet_xy, hole_items:
     return table
 
 
+def _set_math_point(pt, x: float, y: float) -> bool:
+    """Rewrite an existing IMathPoint's ArrayData (IMathUtility.CreatePoint fails late-bound in pywin32)."""
+    try:
+        pt.ArrayData = win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, [float(x), float(y), 0.0])
+        return True
+    except Exception as e:
+        logger.debug(f"IMathPoint.ArrayData write failed: {e}")
+        return False
+
+
 def sw_insert_block(app, drawing, filepath: str, x: float, y: float, scale: float = 1.0, angle_deg: float = 0.0):
     """Insert an embedded sketch block (.SLDBLK) on the active sheet at (x, y) m.
 
     Always passes LinkedToFile=False so company PDM .SLDBLK files remain strictly read-only.
+    Note: IMathUtility.CreatePoint fails late-bound in pywin32 (same COM quirk as CreateTransform),
+    so we load via MakeSketchBlockFromFile(null_object(), ...) and reposition using the live
+    IMathPoint from InstancePosition / InsertionPoint with rewritten ArrayData.
     """
+    import os
+
     sw_clear_selection(drawing)
     try:
         drawing.EditSheet()
@@ -198,61 +213,69 @@ def sw_insert_block(app, drawing, filepath: str, x: float, y: float, scale: floa
     except Exception as e:
         logger.debug(f"Activate sheet view for block: {e}")
 
+    sm = drawing.SketchManager
+    angle_rad = math.radians(float(angle_deg))
+    block_def = None
+    existing_before = 0
+
     try:
-        math_util = value(app, "GetMathUtility")
-        pt = None
-        for arr in (
-            win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, [float(x), float(y), 0.0]),
-            (float(x), float(y), 0.0),
-        ):
-            try:
-                pt = math_util.CreatePoint(arr)
-                if pt is not None:
-                    break
-            except Exception as e:
-                logger.debug(f"CreatePoint failed: {e}")
-        if pt is None:
-            logger.warning("sw_insert_block: MathUtility.CreatePoint returned None")
-            return None
-
-        sm = drawing.SketchManager
-        angle_rad = math.radians(float(angle_deg))
-        block_def = None
-        try:
-            block_def = sm.MakeSketchBlockFromFile(pt, str(filepath), False, float(scale), angle_rad)
-        except Exception as e:
-            logger.warning(f"MakeSketchBlockFromFile(pt, {filepath}) raised: {e}")
-
-        if block_def is None:
-            # Fallback 1: block definition may already exist in the drawing template -> insert an instance
-            import os
-            stem = os.path.splitext(os.path.basename(filepath))[0].lower()
-            try:
-                for existing in (value(sm, "GetSketchBlockDefinitions") or []):
-                    bname = str(value(existing, "GetName") or getattr(existing, "Name", "")).lower()
-                    if stem in bname or bname == stem:
-                        inst = sm.InsertSketchBlockInstance(existing, pt, float(scale), angle_rad)
-                        if inst is not None:
-                            sw_clear_selection(drawing)
-                            return existing
-            except Exception as e:
-                logger.debug(f"Existing block lookup: {e}")
-
-        if block_def is None:
-            # Fallback 2: create definition without insertion point, then insert instance explicitly
-            try:
-                block_def = sm.MakeSketchBlockFromFile(null_object(), str(filepath), False, 1.0, 0.0)
-                if block_def is not None:
-                    sm.InsertSketchBlockInstance(block_def, pt, float(scale), angle_rad)
-            except Exception as e:
-                logger.warning(f"MakeSketchBlockFromFile(null, {filepath}) raised: {e}")
-
-        sw_clear_selection(drawing)
-        return block_def
+        block_def = sm.MakeSketchBlockFromFile(null_object(), str(filepath), False, float(scale), angle_rad)
     except Exception as e:
-        logger.warning(f"sw_insert_block({filepath}) failed: {e}")
+        logger.warning(f"MakeSketchBlockFromFile(null, {filepath}) raised: {e}")
+
+    if block_def is None:
+        # Block definition may already exist in the drawing template -> reuse it
+        stem = os.path.splitext(os.path.basename(filepath))[0].lower()
+        try:
+            for existing in (value(sm, "GetSketchBlockDefinitions") or []):
+                bname = str(value(existing, "GetName") or getattr(existing, "Name", "")).lower()
+                if stem in bname or bname == stem:
+                    block_def = existing
+                    existing_before = len(list(value(existing, "GetInstances") or []))
+                    break
+        except Exception as e:
+            logger.debug(f"Existing block lookup: {e}")
+
+    if block_def is None:
         sw_clear_selection(drawing)
         return None
+
+    try:
+        instances = list(value(block_def, "GetInstances") or [])
+        if len(instances) > existing_before:
+            # MakeSketchBlockFromFile already placed an instance -> move it to (x, y)
+            inst = instances[-1]
+            pos = value(inst, "InstancePosition")
+            if pos is not None and _set_math_point(pos, x, y):
+                inst.InstancePosition = pos
+            try:
+                inst.Scale2 = float(scale)
+            except Exception:
+                pass
+            try:
+                inst.Angle = angle_rad
+            except Exception:
+                pass
+        else:
+            # Definition created without an instance -> get a live IMathPoint and insert an instance
+            pt = value(block_def, "InsertionPoint")
+            if pt is None and instances:
+                pt = value(instances[0], "InstancePosition")
+            if pt is not None:
+                _set_math_point(pt, x, y)
+            inst = sm.InsertSketchBlockInstance(block_def, pt if pt is not None else null_object(),
+                                                float(scale), angle_rad)
+            if inst is None:
+                logger.warning(f"InsertSketchBlockInstance({filepath}) returned None")
+                sw_clear_selection(drawing)
+                return None
+    except Exception as e:
+        logger.warning(f"sw_insert_block reposition/insert ({filepath}) failed: {e}")
+        sw_clear_selection(drawing)
+        return None
+
+    sw_clear_selection(drawing)
+    return block_def
 
 
 def sw_insert_note(drawing, text: str, x: float, y: float, view=None, attach_obj=None, height_m: float = None):
