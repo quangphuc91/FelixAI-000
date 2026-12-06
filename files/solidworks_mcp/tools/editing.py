@@ -125,14 +125,10 @@ def list_dimensions(ctx, feature=None, unit=None):
 )
 def set_dimension(ctx, name, value, unit=None, configurations=None):
     doc = ctx.doc
-    try:
-        if doc.SketchManager.ActiveSketch is not None:
-            raise ToolError("A sketch is open. Close it first (close_sketch); inside an open sketch use "
-                            "add_sketch_dimension.", Err.SKETCH)
-    except ToolError:
-        raise
-    except Exception:
-        pass
+    model.require_closed_sketch(
+        doc,
+        "A sketch is open. Close it first (close_sketch); inside an open sketch use add_sketch_dimension.",
+    )
 
     text = str(name or "").strip()
     if "@" not in text:
@@ -257,13 +253,7 @@ def set_dimension(ctx, name, value, unit=None, configurations=None):
 )
 def delete_feature(ctx, name, delete_sketch=False, delete_children=False):
     doc = ctx.doc
-    try:
-        if doc.SketchManager.ActiveSketch is not None:
-            raise ToolError("A sketch is open. Close it first (close_sketch).", Err.SKETCH)
-    except ToolError:
-        raise
-    except Exception:
-        pass
+    model.require_closed_sketch(doc)
     before = model.tree_features(doc)
     lookup = {row[0].lower(): row for row in before}
     row = lookup.get(str(name or "").strip().lower())

@@ -21,14 +21,7 @@ NON_BODY_FEATURE_TYPES = {
 }
 
 
-def _no_open_sketch(doc) -> None:
-    try:
-        if doc.SketchManager.ActiveSketch is not None:
-            raise ToolError("A sketch is open. Close it first (close_sketch).", Err.SKETCH)
-    except ToolError:
-        raise
-    except Exception:
-        pass
+_no_open_sketch = model.require_closed_sketch
 
 
 def _body_feature_names(doc) -> list:

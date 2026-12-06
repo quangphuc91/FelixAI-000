@@ -354,13 +354,7 @@ def loft(ctx, profiles=None, merge=True, cut=False):
 )
 def shell(ctx, thickness, unit=None, open_faces=None, open_normal=None, outward=False):
     doc = ctx.doc
-    try:
-        if doc.SketchManager.ActiveSketch is not None:
-            raise ToolError("A sketch is open. Close it first (close_sketch).", Err.SKETCH)
-    except ToolError:
-        raise
-    except Exception:
-        pass
+    model.require_closed_sketch(doc)
 
     unit_str = units.label(unit)
     thickness_m = units.size_m(thickness, unit, "thickness")

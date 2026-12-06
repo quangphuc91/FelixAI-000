@@ -54,13 +54,7 @@ HOLE_TYPES = {
 )
 def hole_wizard(ctx, size, hole_type="simple", x=None, y=None, z=None, depth=None, unit=None, points=None, dimension_from=None):
     doc = ctx.doc
-    try:
-        if doc.SketchManager.ActiveSketch is not None:
-            raise ToolError("A sketch is open. Close it first (close_sketch).", Err.SKETCH)
-    except ToolError:
-        raise
-    except Exception:
-        pass
+    model.require_closed_sketch(doc)
 
     kind = str(hole_type or "simple").strip().lower()
     if kind not in HOLE_TYPES:

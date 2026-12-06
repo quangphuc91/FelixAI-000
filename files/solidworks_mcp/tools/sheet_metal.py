@@ -242,8 +242,7 @@ def _set_flat(ctx, flat: bool, unit):
     doc = ctx.doc
     if _sm_features(doc)["sheet_metal"] is None:
         raise ToolError("This part is not sheet metal.", Err.INPUT)
-    if doc.SketchManager.ActiveSketch is not None:
-        raise ToolError("A sketch is open. Close it first (close_sketch).", Err.SKETCH)
+    model.require_closed_sketch(doc)
     feat = _flat_pattern_feature(doc)
     if feat is None:
         raise ToolError("This sheet metal part has no flat pattern feature.", Err.INPUT)
@@ -422,8 +421,7 @@ def miter_flange(ctx, sketch, edges=None, radius=None, gap=None, unit=None):
     if _sm_features(doc)["sheet_metal"] is None:
         raise ToolError("This part is not sheet metal. Start it with sheet_metal_base_flange or "
                         "convert_to_sheet_metal.", Err.INPUT)
-    if doc.SketchManager.ActiveSketch is not None:
-        raise ToolError("A sketch is open. Close it first (close_sketch).", Err.SKETCH)
+    model.require_closed_sketch(doc)
     flat_feat = _flat_pattern_feature(doc)
     if flat_feat is not None and not bool(value(flat_feat, "IsSuppressed")):
         raise ToolError("The part is flattened (its flat pattern is shown). Fold it first.", Err.INPUT)
@@ -520,8 +518,7 @@ def tab(ctx, sketch):
     if _sm_features(doc)["sheet_metal"] is None:
         raise ToolError("This part is not sheet metal. Start it with sheet_metal_base_flange or "
                         "convert_to_sheet_metal.", Err.INPUT)
-    if doc.SketchManager.ActiveSketch is not None:
-        raise ToolError("A sketch is open. Close it first (close_sketch).", Err.SKETCH)
+    model.require_closed_sketch(doc)
     flat_feat = _flat_pattern_feature(doc)
     if flat_feat is not None and not bool(value(flat_feat, "IsSuppressed")):
         raise ToolError("The part is flattened (its flat pattern is shown). Fold it first.", Err.INPUT)
@@ -609,8 +606,7 @@ def forming_tool(ctx, tool, point, rotation=0, flip=False, unit=None):
     if _sm_features(doc)["sheet_metal"] is None:
         raise ToolError("This part is not sheet metal. Start it with sheet_metal_base_flange or "
                         "convert_to_sheet_metal.", Err.INPUT)
-    if doc.SketchManager.ActiveSketch is not None:
-        raise ToolError("A sketch is open. Close it first (close_sketch).", Err.SKETCH)
+    model.require_closed_sketch(doc)
     flat_feat = _flat_pattern_feature(doc)
     if flat_feat is not None and not bool(value(flat_feat, "IsSuppressed")):
         raise ToolError("The part is flattened (its flat pattern is shown). Fold it first.", Err.INPUT)
@@ -693,8 +689,7 @@ def hem(ctx, edge, type, length=None, gap=None, angle=None, radius=None, unit=No
     if _sm_features(doc)["sheet_metal"] is None:
         raise ToolError("This part is not sheet metal. Start it with sheet_metal_base_flange or "
                         "convert_to_sheet_metal.", Err.INPUT)
-    if doc.SketchManager.ActiveSketch is not None:
-        raise ToolError("A sketch is open. Close it first (close_sketch).", Err.SKETCH)
+    model.require_closed_sketch(doc)
     flat_feat = _flat_pattern_feature(doc)
     if flat_feat is not None and not bool(value(flat_feat, "IsSuppressed")):
         raise ToolError("The part is flattened (its flat pattern is shown). Fold it first.", Err.INPUT)
@@ -815,8 +810,7 @@ def sketched_bend(ctx, sketch, angle, position="centerline", radius=None, revers
     if _sm_features(doc)["sheet_metal"] is None:
         raise ToolError("This part is not sheet metal. Start it with sheet_metal_base_flange or "
                         "convert_to_sheet_metal.", Err.INPUT)
-    if doc.SketchManager.ActiveSketch is not None:
-        raise ToolError("A sketch is open. Close it first (close_sketch).", Err.SKETCH)
+    model.require_closed_sketch(doc)
     flat_feat = _flat_pattern_feature(doc)
     if flat_feat is not None and not bool(value(flat_feat, "IsSuppressed")):
         raise ToolError("The part is flattened (its flat pattern is shown). Fold it first.", Err.INPUT)
@@ -923,8 +917,7 @@ def edge_flange(ctx, edge, length, angle=90, position="inside", radius=None, uni
     if names["sheet_metal"] is None:
         raise ToolError("This part is not sheet metal. Start it with sheet_metal_base_flange or "
                         "convert_to_sheet_metal.", Err.INPUT)
-    if doc.SketchManager.ActiveSketch is not None:
-        raise ToolError("A sketch is open. Close it first (close_sketch).", Err.SKETCH)
+    model.require_closed_sketch(doc)
     flat_feat = _flat_pattern_feature(doc)
     if flat_feat is not None and not bool(value(flat_feat, "IsSuppressed")):
         raise ToolError("The part is flattened (its flat pattern is shown). Fold it first, then add the flange.",

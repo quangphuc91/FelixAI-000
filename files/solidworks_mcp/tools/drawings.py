@@ -8,56 +8,27 @@ import math
 import os
 
 
-from ..core.api import (doc_path, doc_title, doc_type, document, drawing as dwg, Err, ok,
-                        tool, ToolError, value)
-from ..core.api import sw, units
+from ..core.api import (doc_path, doc_title, doc_type, document, drawing as dwg, drawing_layout as layout,
+                        Err, ok, sw, tool, ToolError, value)
 
 logger = logging.getLogger(__name__)
 
-# standard view -> (camera direction seen from the model, direction that is up in it)
-STANDARD_VIEWS = {"*Front": ((0, 0, 1), (0, 1, 0)), "*Back": ((0, 0, -1), (0, 1, 0)), "*Right": ((1, 0, 0), (0, 1, 0)),
-                  "*Left": ((-1, 0, 0), (0, 1, 0)), "*Top": ((0, 1, 0), (0, 0, -1)), "*Bottom": ((0, -1, 0), (0, 0, 1))}
-ISO_AXES = ((0.7071, -0.4082), (0.0, 0.8165), (-0.7071, -0.4082))   # where each model axis points (right, up)
+STANDARD_VIEWS = layout.STANDARD_VIEWS
+ISO_AXES = layout.ISO_AXES
+TITLE_CORNER = layout.TITLE_CORNER
+END_VIEWS = layout.END_VIEWS
 SHEET_NAME_BAD = '/\\:*?"<>|'
-
-
-# ---------------------------------------------------------------- SolidWorks calls
 
 
 # ---------------------------------------------------------------- helpers
 
-def _axis_vector(given, label: str):
-    """(x, y, z) with one component +-1, or a refusal."""
-    try:
-        v = (float(given["x"]), float(given["y"]), float(given["z"])) if isinstance(given, dict) \
-            else tuple(float(c) for c in given)
-        if len(v) != 3:
-            raise ValueError
-    except (KeyError, TypeError, ValueError):
-        raise ToolError(f"{label} must be a vector {{x, y, z}}", Err.INPUT)
-    length = math.sqrt(sum(c * c for c in v))
-    if not math.isfinite(length) or length < 1e-9:
-        raise ToolError(f"{label} must not be a zero vector", Err.INPUT)
-    v = tuple(c / length for c in v)
-    if max(abs(c) for c in v) < 0.9999:
-        raise ToolError(f"{label} must point along a model axis for a drawing, e.g. {{x: 0, y: -1, z: 0}} or "
-                        f"{{x: 0, y: 0, z: 1}}", Err.INPUT)
-    return tuple(int(round(c)) for c in v)
-
-
-def _cross(a, b):
-    return a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]
-
-
-def _main_view_plan(toward, up):
-    """(standard view name, in-plane angle in radians) that shows the model from `toward` with `up` up."""
-    for name, (view_toward, view_up) in STANDARD_VIEWS.items():
-        if view_toward == toward:
-            view_right = _cross(view_up, view_toward)
-            along_right = sum(a * b for a, b in zip(up, view_right))
-            along_up = sum(a * b for a, b in zip(up, view_up))
-            return name, math.pi / 2.0 - math.atan2(along_up, along_right)
-    return None, 0.0
+_axis_vector = layout.axis_vector
+_cross = layout.cross
+_main_view_plan = layout.main_view_plan
+_slots = layout.slots
+_corner_holds_a_view = layout.corner_holds_a_view
+_grid = layout.grid
+_fits_spread = layout.fits_spread
 
 
 def _model_size_m(model):
@@ -67,104 +38,6 @@ def _model_size_m(model):
     except Exception as e:
         logger.debug(f"Could not read model size: {e}")
         return None
-
-
-def _views_from_main(drawing, path: str, plan: dict, factor: float, angle: str, sheet_h: float, margin: float,
-                     pad: float, gap: float) -> bool:
-    """The main view (a standard view turned in its plane) and two views projected from it: one beside it and
-    one below (first angle) or above (third angle)."""
-    w, h, d = plan["w"] * factor, plan["h"] * factor, plan["d"] * factor
-    main_x = margin + pad + w / 2.0
-    if angle == "first":
-        main_y = sheet_h - margin - pad - h / 2.0
-        other_y = main_y - h / 2.0 - gap - 2 * pad - d / 2.0
-    else:
-        main_y = margin + pad + h / 2.0
-        other_y = main_y + h / 2.0 + gap + 2 * pad + d / 2.0
-    side_x = main_x + w / 2.0 + gap + 2 * pad + d / 2.0
-    main = sw.drawing.sw_model_view(drawing, path, plan["view"], main_x, main_y)
-    if main is None:
-        return False
-    turn = math.remainder(plan["angle"], 2 * math.pi)
-    if abs(turn) > 1e-6:
-        main.Angle = turn
-    sw.drawing.sw_place_view(main, main_x, main_y)
-    for x, y in ((side_x, main_y), (main_x, other_y)):
-        sw.drawing.sw_projected_view(drawing, main, x, y)
-    sw.common.sw_clear_selection(drawing)
-    return True
-
-
-# set_title_block's table: 100 x 33.2 mm, 10 mm in from the bottom right corner; kept free with 2 mm to spare
-TITLE_CORNER = (0.112, 0.0452)                         # from the right edge, from the bottom edge (m)
-END_VIEWS = {"front": (0, 0, 1), "back": (0, 0, -1), "right": (1, 0, 0), "left": (-1, 0, 0), "top": (0, 1, 0),
-             "bottom": (0, -1, 0)}                     # end_view -> where its camera is, in model axes
-
-
-def _slots(plan: dict, first_angle: bool, end_view):
-    """Where the end view and the third view go: ("right" | "left", "below" | "above"). A view placed beside or
-    below the main view shows the model from the side the projection convention says; end_view picks the side."""
-    horizontal, vertical = "right", ("below" if first_angle else "above")
-    if end_view is None:
-        return horizontal, vertical
-    camera = END_VIEWS[end_view]
-    if camera in (plan["right"], tuple(-c for c in plan["right"])):
-        toward_right = camera == plan["right"]
-        horizontal = "right" if toward_right != first_angle else "left"
-    elif camera in (plan["up"], tuple(-c for c in plan["up"])):
-        toward_up = camera == plan["up"]
-        vertical = "below" if toward_up == first_angle else "above"
-    else:
-        raise ToolError(f"end_view {end_view} looks along the main view; give one of the four views around it",
-                        Err.INPUT)
-    return horizontal, vertical
-
-
-def _corner_holds_a_view(horizontal: str, vertical: str) -> bool:
-    """True when any orthographic view (main, end or third — not the isometric's free cell) lands in the bottom right corner."""
-    return not (horizontal == "right" and vertical == "below")
-
-
-def _grid(plan: dict, factor: float, sheet_w: float, sheet_h: float, horizontal: str, vertical: str, spread: bool,
-          margin: float, pad: float, gap: float, sizes=None, bottom=None) -> dict:
-    """Centres of the main view, the end view and the third view, and the free cell for the isometric view.
-    A view's outline is its model size times the scale plus pad on every side, or (sizes) the measured outlines
-    {main: (w, h), end: (w, h), third: (w, h)}. Spread: the gaps between the margins and the views are equal;
-    packed: gap wide, from the top left (first angle) corner."""
-    if sizes is None:
-        w, h, d = (plan[k] * factor + 2 * pad for k in ("w", "h", "d"))
-        sizes = {"main": (w, h), "end": (d, h), "third": (w, d)}
-    main_w, main_h = sizes["main"]
-    end_w = sizes["end"][0]
-    third_h = sizes["third"][1]
-    col_main = max(main_w, sizes["third"][0])
-    row_main = max(main_h, sizes["end"][1])
-    cols = [end_w, col_main] if horizontal == "left" else [col_main, end_w]
-    rows = [third_h, row_main] if vertical == "above" else [row_main, third_h]       # top to bottom
-    bottom = margin if bottom is None else bottom
-    room_w, room_h = sheet_w - 2 * margin, sheet_h - margin - bottom
-    gx = max(gap, (room_w - sum(cols)) / 3.0) if spread else gap
-    gy = max(gap, (room_h - sum(rows)) / 3.0) if spread else gap
-    x0 = margin + gx + cols[0] / 2.0
-    x1 = x0 + cols[0] / 2.0 + gx + cols[1] / 2.0
-    y0 = sheet_h - margin - gy - rows[0] / 2.0
-    y1 = y0 - rows[0] / 2.0 - gy - rows[1] / 2.0
-    main_col, main_row = (1 if horizontal == "left" else 0), (1 if vertical == "above" else 0)
-    xs, ys = (x0, x1), (y0, y1)
-    split_x = margin + gx + cols[0] + gx / 2.0
-    split_y = sheet_h - margin - gy - rows[0] - gy / 2.0
-    free_x = (margin, split_x) if main_col == 1 else (split_x, sheet_w - margin)
-    free_y = (split_y, sheet_h - margin) if main_row == 1 else (max(bottom, TITLE_CORNER[1]), split_y)
-    return {"main": (xs[main_col], ys[main_row]), "end": (xs[1 - main_col], ys[main_row]),
-            "third": (xs[main_col], ys[1 - main_row]), "free": (free_x, free_y)}
-
-
-def _fits_spread(plan: dict, factor: float, sheet_w: float, sheet_h: float, margin: float, pad: float,
-                 gap: float, bottom=None) -> bool:
-    # SolidWorks' outlines run a few per cent past the model at large scales: 5 % spare
-    w, h, d = (plan[k] * factor * 1.05 + 2 * pad for k in ("w", "h", "d"))
-    bottom = margin if bottom is None else bottom
-    return w + d + 3 * gap <= sheet_w - 2 * margin and h + d + 3 * gap <= sheet_h - margin - bottom
 
 
 def _outline(view):
@@ -213,20 +86,19 @@ def _grid_views(drawing, path: str, plan: dict, places: dict) -> bool:
     return True
 
 
+def _views_from_main(drawing, path: str, plan: dict, factor: float, angle: str, sheet_h: float, margin: float,
+                     pad: float, gap: float) -> bool:
+    """The main view (a standard view turned in its plane) and two views projected from it in the packed corner."""
+    return _grid_views(drawing, path, plan, layout.packed_places(plan, factor, angle, sheet_h, margin, pad, gap))
+
+
 # ---------------------------------------------------------------- tools
 
 _AXIS_POINT = {"type": "object", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}},
                "required": ["x", "y", "z"]}
 _SHEET_X = {"type": "number", "description": "Centre of the new view on the sheet, from the left edge (in unit, mm by default)"}
 _SHEET_Y = {"type": "number", "description": "Centre of the new view on the sheet, from the bottom edge (in unit, mm by default)"}
-
-
-def _mm(v, unit):
-    """A length given in `unit` as mm, the unit the drawing code works in (no unit: mm, whatever set_units says).
-    Anything that is not a number is left as it is, for the tool to refuse."""
-    if unit is None or v is None or isinstance(v, bool) or not isinstance(v, (int, float)):
-        return v
-    return units.to_m(v, unit) * 1000.0
+_mm = dwg.to_mm
 
 
 @tool(

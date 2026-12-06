@@ -231,12 +231,23 @@ def find_last_sketch(doc) -> Optional[str]:
     return names[-1] if names else None
 
 
+def has_active_sketch(doc) -> bool:
+    """True when a sketch is currently open for editing on `doc`."""
+    try:
+        return value(value(doc, "SketchManager"), "ActiveSketch") is not None
+    except Exception:
+        return False
+
+
+def require_closed_sketch(doc, message: str = "A sketch is open. Close it first (close_sketch).") -> None:
+    """Raise ToolError(Err.SKETCH) if a sketch is currently open on `doc`."""
+    if has_active_sketch(doc):
+        raise ToolError(message, Err.SKETCH)
+
+
 def sketch_info(doc) -> Dict:
     """Sketch counts and names, for error messages."""
-    try:
-        active = doc.SketchManager.ActiveSketch is not None
-    except Exception:
-        active = False
+    active = has_active_sketch(doc)
     nodes = tree_nodes(doc)
     names = [name for name, kind in nodes if kind == "ProfileFeature" and name]
     return {"sketch_count": len(names), "sketch_names": names, "has_active_sketch": active,

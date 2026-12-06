@@ -46,8 +46,7 @@ def _match(wanted, names):
 )
 def structural_member(ctx, sketch, type, size, standard, corner="miter"):
     doc = ctx.doc
-    if doc.SketchManager.ActiveSketch is not None:
-        raise ToolError("A sketch is open. Close it first (close_sketch).", Err.SKETCH)
+    model.require_closed_sketch(doc)
     corner_key = str(corner or "miter").strip().lower()
     if corner_key not in CORNERS:
         raise ToolError(f"corner must be one of: {', '.join(CORNERS)}", Err.INPUT)

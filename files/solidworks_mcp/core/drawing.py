@@ -14,6 +14,7 @@ import math
 import os
 from typing import Dict, List, Optional, Tuple
 
+from . import units
 from .com import doc_path, doc_title, doc_type, null_object, value
 from .results import Err, ToolError
 
@@ -77,6 +78,16 @@ def parse_scale(text) -> Optional[Tuple[float, float]]:
 
 def mm(pair) -> List[float]:
     return [round(pair[0] * 1000, 3) + 0.0, round(pair[1] * 1000, 3) + 0.0]
+
+
+def to_mm(v, unit):
+    """A length given in `unit` as mm, the unit the drawing code works in (no unit: mm, whatever set_units says).
+    Validates `unit` upfront even when `v` is None; anything not a number is left as-is for the tool to refuse."""
+    if unit is not None:
+        units.check(unit)
+    if unit is None or v is None or isinstance(v, bool) or not isinstance(v, (int, float)):
+        return v
+    return units.to_m(v, unit) * 1000.0
 
 
 # ---------------------------------------------------------------- sheets

@@ -9,8 +9,8 @@ import math
 import os
 
 
-from ..core.api import assembly, doc_title, drawing as dwg, Err, ok, tool, ToolError, value
-from ..core.api import sw, units
+from ..core.api import (assembly, doc_title, drawing as dwg, drawing_layout as layout, Err, ok,
+                        sw, tool, ToolError, value)
 
 logger = logging.getLogger(__name__)
 
@@ -24,12 +24,7 @@ BALLOON_LAYOUTS = {"square": 1, "circle": 2, "top": 3, "bottom": 4, "right": 5, 
 # ---------------------------------------------------------------- tools
 
 
-def _mm(v, unit):
-    """A length given in `unit` as mm, the unit the drawing code works in (no unit: mm, whatever set_units says).
-    Anything that is not a number is left as it is, for the tool to refuse."""
-    if unit is None or v is None or isinstance(v, bool) or not isinstance(v, (int, float)):
-        return v
-    return units.to_m(v, unit) * 1000.0
+_mm = dwg.to_mm
 
 
 @tool(
@@ -657,11 +652,11 @@ def set_title_block(ctx, title=None, drawn_by=None, date=None, scale=None, mater
             values[key] = text
 
     if created:
-        margin = 0.010
+        margin = layout.TITLE_BLOCK_MARGIN_M
         table = sw.drawing.sw_insert_table(drawing, width - margin, margin, len(dwg.TITLE_ROWS), 2)
         if table is None:
             raise ToolError("SolidWorks could not insert the title block table.", Err.FEATURE)
-        for column, column_width in ((0, 0.028), (1, 0.072)):
+        for column, column_width in enumerate(layout.TITLE_BLOCK_COL_WIDTHS_M):
             try:
                 table.SetColumnWidth(column, column_width, 0)
             except Exception as e:
