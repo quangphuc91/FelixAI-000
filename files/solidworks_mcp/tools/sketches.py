@@ -198,6 +198,11 @@ def close_sketch(ctx):
     sketch = sk.open_sketch(doc)
     if sketch is None:
         return ok("No active sketch to close", {"had_active_sketch": False, "action": "none"})
+    if sw.cad_advanced.sw_is_3d_sketch(sketch):
+        name = str(sketch.Name)
+        sw.cad_advanced.sw_insert_3d_sketch(doc)
+        return ok(f"3D sketch '{name}' closed successfully",
+                  {"had_active_sketch": True, "action": "closed", "sketch": name, "is_3d": True})
     data = {"had_active_sketch": True, "action": "closed"}
     # in a part every sketch is fully defined before its feature (assembly layout sketches are the user's call)
     note = ""

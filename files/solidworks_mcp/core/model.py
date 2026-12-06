@@ -305,9 +305,10 @@ def close_and_select_sketch(doc) -> tuple:
         return False, "", f"could not pick the sketch to use ({e})"
 
 
-def sketch_names(doc) -> list:
-    """Names of the sketches in tree order."""
-    return [row[0] for row in tree_features(doc) if row[1] == "ProfileFeature"]
+def sketch_names(doc, include_3d: bool = False) -> list:
+    """Names of the sketches in tree order (2D ProfileFeature, plus 3DProfileFeature when include_3d=True)."""
+    allowed = ("ProfileFeature", "3DProfileFeature") if include_3d else ("ProfileFeature",)
+    return [row[0] for row in tree_features(doc) if row[1] in allowed]
 
 
 def match_name(wanted, names):

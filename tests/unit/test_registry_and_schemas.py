@@ -11,8 +11,8 @@ from solidworks_mcp.core.results import Err, ToolError
 
 EXPECTED_GROUP_COUNTS = {
     "core": 21,
-    "sketch": 20,
-    "features": 26,
+    "sketch": 26,
+    "features": 28,
     "sheetmetal": 12,
     "assembly": 20,
     "drawing": 23,
@@ -21,9 +21,9 @@ EXPECTED_GROUP_COUNTS = {
 }
 
 
-def test_all_126_tools_load_with_zero_errors():
+def test_all_134_tools_load_with_zero_errors():
     assert registry.load_errors() == {}
-    assert len(registry.TOOLS) == 126
+    assert len(registry.TOOLS) == 134
 
 
 def test_exact_tool_counts_per_group():

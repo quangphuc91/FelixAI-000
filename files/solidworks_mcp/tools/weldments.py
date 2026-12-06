@@ -127,11 +127,14 @@ def structural_member(ctx, sketch, type, size, standard, corner="miter"):
     if corner_key not in CORNERS:
         raise ToolError(f"corner must be one of: {', '.join(CORNERS)}", Err.INPUT)
     std, kind, chosen, path, config_name = _resolve_profile(ctx.app, standard, type, size)
-    names = model.sketch_names(doc)
+    names = model.sketch_names(doc, include_3d=True)
     name = model.match_name(sketch, names)
     if name is None:
         raise ToolError(f"No sketch named '{sketch}'. Sketches: {', '.join(names) or 'none'}", Err.INPUT)
-    sk.require_defined(doc, name)
+    sketch_feat = doc.FeatureByName(name)
+    is_3d = str(value(sketch_feat, "GetTypeName2")) == "3DProfileFeature"
+    if not is_3d:
+        sk.require_defined(doc, name)
     users = model.sketch_users(doc, name)
     if users:
         raise ToolError(f"{name} is already used by {', '.join(users)}. Draw the member paths in a new sketch.",
