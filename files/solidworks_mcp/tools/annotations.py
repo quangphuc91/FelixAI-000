@@ -10,7 +10,7 @@ import os
 
 
 from ..core.api import (assembly, doc_title, drawing as dwg, drawing_layout as layout, Err, ok,
-                        sw, tool, ToolError, value)
+                        standards, sw, tool, ToolError, value)
 
 logger = logging.getLogger(__name__)
 
@@ -664,10 +664,11 @@ def set_title_block(ctx, title=None, drawn_by=None, date=None, scale=None, mater
             raise ToolError(f"{key} must be one line of text of at most 80 characters", Err.INPUT)
         given[key] = text.strip()
     width, height, size_name = dwg.sheet_size(drawing)
-    if given["sheet_size"] is not None and given["sheet_size"].upper() != size_name.upper():
-        raise ToolError(f"The sheet is {size_name}, so the title block cannot say {given['sheet_size']}. The sheet size "
-                        f"is chosen when the drawing is made: create_drawing(sheet_size=...).", Err.INPUT)
     if given["sheet_size"] is not None:
+        want_size = standards.normalize_sheet_size(given["sheet_size"])
+        if want_size.upper() != size_name.upper():
+            raise ToolError(f"The sheet is {size_name}, so the title block cannot say {given['sheet_size']}. The sheet size "
+                            f"is chosen when the drawing is made: create_drawing(sheet_size=...).", Err.INPUT)
         given["sheet_size"] = size_name
 
     table = dwg.title_table(drawing)
@@ -794,16 +795,24 @@ def add_bom_column(ctx, property, title=None):
                          "description": "What the table lists"},
             "x_sheet": {"type": "number", "description": "Top right corner of the table, from the left edge (in unit, mm by default) of the sheet"},
             "y_sheet": {"type": "number", "description": "Top right corner of the table, from the bottom edge (in unit, mm by default) of the sheet"},
+            "template": {"type": "string", "description": "Optional .sldbomtbt path (default: AESI Drawing BOM.sldbomtbt from C:\\AESI or SOLIDWORKS default)"},
             'unit': {'type': 'string', 'description': 'Unit of the length inputs: mm (the default, whatever set_units says), cm, m, inch or ft. Results are in mm'}},
     needs="drawing",
 )
-def add_bom_table(ctx, view=None, bom_type="top_level", x_sheet=None, y_sheet=None, unit=None):
+def add_bom_table(ctx, view=None, bom_type="top_level", x_sheet=None, y_sheet=None, template=None, unit=None):
     x_sheet = _mm(x_sheet, unit)
     y_sheet = _mm(y_sheet, unit)
     drawing = ctx.doc
     key = str(bom_type or "top_level").strip().lower().replace(" ", "_").replace("-", "_")
     if key not in BOM_TYPES:
         raise ToolError("bom_type must be top_level, parts_only or indented", Err.INPUT)
+    bom_tpl = ""
+    if template is not None and str(template).strip():
+        bom_tpl = os.path.abspath(str(template).strip())
+        if not os.path.isfile(bom_tpl):
+            raise ToolError(f"BOM template not found: {bom_tpl}", Err.NOT_FOUND)
+    else:
+        bom_tpl = standards.find_table_template(ctx.app, "bom") or ""
     target = dwg.assembly_view(drawing, view, "add_bom_table")
     width, height, _ = dwg.sheet_size(drawing)
     place = dwg.sheet_place(drawing, x_sheet, y_sheet, (width - 0.010, height - 0.010))
@@ -814,13 +823,15 @@ def add_bom_table(ctx, view=None, bom_type="top_level", x_sheet=None, y_sheet=No
         configuration = str(target.ReferencedConfiguration or "")
     except Exception:
         pass
-    table = sw.drawing.sw_insert_bom(target, place[0], place[1], BOM_TYPES[key], configuration)
+    table = sw.drawing.sw_insert_bom(target, place[0], place[1], BOM_TYPES[key], configuration, template=bom_tpl)
     sw.drawing.sw_finish(drawing)
     if table is None:
         raise ToolError("SolidWorks could not insert the bill of materials.", Err.FEATURE)
     rows = dwg.table_rows(table)
     data = {"view": str(target.Name), "bom_type": key, "header": rows[0] if rows else [], "rows": rows[1:],
             "items": max(len(rows) - 1, 0)}
+    if bom_tpl:
+        data["template"] = os.path.basename(bom_tpl)
     message = f"Added a bill of materials ({key}) with {data['items']} items from {target.Name}"
     box = dwg.table_box(table)
     if box:

@@ -14,17 +14,40 @@ import math
 import os
 from typing import Dict, List, Optional, Tuple
 
-from . import units
+from . import standards, units
 from .com import doc_path, doc_title, doc_type, null_object, value
 from .results import Err, ToolError
 
 logger = logging.getLogger(__name__)
 
 # sheet name -> (swDwgPaperSizes_e, width m, height m), landscape
-SHEETS = {"A4": (6, 0.297, 0.210), "A3": (8, 0.420, 0.297), "A2": (9, 0.594, 0.420), "A1": (10, 0.841, 0.594),
-          "A0": (11, 1.189, 0.841)}
+# Verified against SOLIDWORKS 2022 swconst.tlb (note: 1 = A portrait, 7 = A4 portrait)
+SHEETS = {
+    "A":  (0, 0.2794, 0.2159),   # ANSI A (11 x 8.5 in)
+    "B":  (2, 0.4318, 0.2794),   # ANSI B (17 x 11 in)
+    "C":  (3, 0.5588, 0.4318),   # ANSI C (22 x 17 in)
+    "D":  (4, 0.8636, 0.5588),   # ANSI D (34 x 22 in)
+    "E":  (5, 1.1176, 0.8636),   # ANSI E (44 x 34 in)
+    "A4": (6, 0.297, 0.210),
+    "A3": (8, 0.420, 0.297),
+    "A2": (9, 0.594, 0.420),
+    "A1": (10, 0.841, 0.594),
+    "A0": (11, 1.189, 0.841),
+}
+ANSI_SHEETS = ("A", "B", "C", "D", "E")
 # preferred drawing scales, largest first, as (numerator, denominator)
+US_SCALES = [(4, 1), (2, 1), (1, 1), (1, 2), (1, 4), (1, 8), (1, 12), (1, 16), (1, 24), (1, 32), (1, 48), (1, 64), (1, 96)]
 SCALES = [(10, 1), (5, 1), (2, 1), (1, 1), (1, 2), (1, 5), (1, 10), (1, 20), (1, 50), (1, 100)]
+
+
+def scales_for(sheet_size: str = None) -> List[Tuple[int, int]]:
+    """Standard scale ladder for `sheet_size`: ASME/US fractional scales for ANSI A-E, ISO decimal for A4-A0."""
+    key = standards.normalize_sheet_size(sheet_size) if sheet_size else ""
+    if key in ANSI_SHEETS:
+        return US_SCALES
+    if key in ("A4", "A3", "A2", "A1", "A0"):
+        return SCALES
+    return US_SCALES if standards.is_us() else SCALES
 VIEW_TYPES = {1: "sheet", 2: "section", 3: "detail", 4: "projected", 5: "auxiliary", 6: "standard", 7: "named",
               8: "relative"}
 DIM_KINDS = {1: "ordinate", 2: "linear", 3: "angular", 4: "arc_length", 5: "radial", 6: "diameter", 7: "ordinate",

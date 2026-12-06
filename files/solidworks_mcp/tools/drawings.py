@@ -9,7 +9,7 @@ import os
 
 
 from ..core.api import (doc_path, doc_title, doc_type, document, drawing as dwg, drawing_layout as layout,
-                        Err, ok, sw, tool, ToolError, value)
+                        Err, ok, standards, sw, tool, ToolError, value)
 
 logger = logging.getLogger(__name__)
 
@@ -103,31 +103,34 @@ _mm = dwg.to_mm
 
 @tool(
     group="drawing",
-    description="Create a drawing of a saved part or assembly: front, top and side views, optionally an isometric view and the model's dimensions. The scale is chosen automatically unless given. end_view picks which end of the model the side view shows; spread (on by default) spaces the views evenly over the sheet. Save it with save_document (a .SLDDRW path keeps the drawing) and export it with export_pdf; list_drawing_views shows what is on the sheet. For a model whose 'up' is +Z give front_direction {x:0, y:-1, z:0} and up {x:0, y:0, z:1}: the other views are projected from the main one, the isometric view gets the same 'up', and the automatic scale fits the views on the sheet. The model file is not changed.",
+    description="Create a drawing of a saved part or assembly: front, top and side views, optionally an isometric view and the model's dimensions. Defaults follow US/ANSI standards (third-angle projection, ANSI B 17x11 in sheet using C:\\AESI company drawing templates when available; also supports ANSI A/B/C/D/E and ISO A4-A0). The scale is chosen automatically unless given. end_view picks which end of the model the side view shows; spread (on by default) spaces the views evenly over the sheet. Save it with save_document (a .SLDDRW path keeps the drawing) and export it with export_pdf; list_drawing_views shows what is on the sheet. For a model whose 'up' is +Z give front_direction {x:0, y:-1, z:0} and up {x:0, y:0, z:1}: the other views are projected from the main one, the isometric view gets the same 'up', and the automatic scale fits the views on the sheet. The model file is not changed.",
     params={"front_direction": dict(_AXIS_POINT, description="Where the camera of the main view is, seen from the model, along a model axis"),
             "up": dict(_AXIS_POINT, description="The model axis that points up in the main view"),
             "model_path": {"type": "string", "description": "The .SLDPRT / .SLDASM file to draw (default: the active document, which must be saved)"},
-            "sheet_size": {"type": "string", "enum": ["A4", "A3", "A2", "A1", "A0"], "default": "A3", "description": "Sheet size, landscape"},
-            "projection": {"type": "string", "enum": ["first", "third"], "description": "first = ISO / Europe, third = ANSI / US"},
-            "scale": {"type": "string", "description": "e.g. '1:2' or '2:1' (default: automatic)"},
+            "sheet_size": {"type": "string", "enum": ["A", "B", "C", "D", "E", "A4", "A3", "A2", "A1", "A0"],
+                           "description": "Sheet size, landscape: ANSI A/B/C/D/E (default: B under US/AESI) or ISO A4-A0"},
+            "projection": {"type": "string", "enum": ["first", "third"],
+                           "description": "third = ANSI / US (default under AESI), first = ISO / Europe"},
+            "scale": {"type": "string", "description": "e.g. '1:2', '1:4' or '2:1' (default: automatic)"},
             "isometric": {"type": "boolean", "default": True, "description": "Add an isometric view"},
             "dimensions": {"type": "boolean", "default": False, "description": "Bring the model's dimensions into the views (off by default: dimensions added later with add_drawing_dimension would appear twice)"},
             "end_view": {"type": "string", "enum": list(END_VIEWS),
                          "description": "Which end of the model the projected end view shows (a standard view around the main one, e.g. left or right)"},
             "spread": {"type": "boolean", "default": True,
-                       "description": "Spread the views over the sheet with equal gaps and the largest standard scale that fits (false = packed in a corner)"}},
+                       "description": "Spread the views over the sheet with equal gaps and the largest standard scale that fits (false = packed in a corner)"},
+            "template": {"type": "string", "description": "Optional explicit .drwdot template path (default: matching C:\\AESI drawing template for sheet_size)"}},
     timeout=300,                    # a big assembly takes a while to load and draw
-    required=['projection'],
 )
-def create_drawing(ctx, projection, front_direction=None, up=None, model_path=None, sheet_size="A3", scale=None, isometric=True, dimensions=False, end_view=None, spread=True):
+def create_drawing(ctx, projection=None, front_direction=None, up=None, model_path=None, sheet_size=None, scale=None, isometric=True, dimensions=False, end_view=None, spread=True, template=None):
     app = ctx.app
-    size_key = str(sheet_size or "A3").strip().upper()
+    size_key = standards.normalize_sheet_size(sheet_size) if sheet_size is not None else standards.default_sheet_size()
     if size_key not in dwg.SHEETS:
         raise ToolError(f"sheet_size must be one of: {', '.join(dwg.SHEETS)}", Err.INPUT)
     paper, sheet_w, sheet_h = dwg.SHEETS[size_key]
-    angle = str(projection or "first").strip().lower()
+    angle = str(projection if projection is not None else standards.default_projection()).strip().lower()
     if angle not in ("first", "third"):
         raise ToolError("projection must be first or third", Err.INPUT)
+    scales = dwg.scales_for(size_key)
     wanted_scale = dwg.parse_scale(scale)
     if scale is not None and str(scale).strip().lower() not in ("", "auto") and wanted_scale is None:
         raise ToolError(f"Bad scale '{scale}'. Use e.g. 1:2, 2:1 or auto", Err.INPUT)
@@ -215,26 +218,39 @@ def create_drawing(ctx, projection, front_direction=None, up=None, model_path=No
         num, den = wanted_scale
     elif main_plan is not None and spread:
         bottom = TITLE_CORNER[1] if _corner_holds_a_view(*slots) else margin
-        num, den = next(((a, b) for a, b in dwg.SCALES
-                         if _fits_spread(main_plan, a / b, sheet_w, sheet_h, margin, pad, gap, bottom)), dwg.SCALES[-1])
+        num, den = next(((a, b) for a, b in scales
+                         if _fits_spread(main_plan, a / b, sheet_w, sheet_h, margin, pad, gap, bottom)), scales[-1])
     elif main_plan is not None:
-        num, den = next(((a, b) for a, b in dwg.SCALES if fits(a / b)), dwg.SCALES[-1])
+        num, den = next(((a, b) for a, b in scales if fits(a / b)), scales[-1])
     elif model_size:
         x, y, z = model_size
         need_w, need_h = max(x, z, 1e-6), max(y, z, 1e-6)
-        num, den = next(((a, b) for a, b in dwg.SCALES if need_w * a / b <= cell_w and need_h * a / b <= cell_h),
-                        dwg.SCALES[-1])
+        num, den = next(((a, b) for a, b in scales if need_w * a / b <= cell_w and need_h * a / b <= cell_h),
+                        scales[-1])
     else:
         num, den = 1, 1
 
-    template = document.template(app, "drawing", ctx.setting("exe_path"))
-    if not template:
+    preserve_format = False
+    if template is not None and str(template).strip():
+        template_path = os.path.abspath(str(template).strip())
+        if not os.path.isfile(template_path):
+            raise ToolError(f"Drawing template not found: {template_path}", Err.NOT_FOUND)
+        preserve_format = True
+    else:
+        company_tpl = standards.find_template(app, "drawing", sheet_size=size_key)
+        if company_tpl:
+            template_path = company_tpl
+            preserve_format = True
+        else:
+            template_path = document.template(app, "drawing", ctx.setting("exe_path"), sheet_size=size_key)
+    if not template_path:
         raise ToolError("No drawing template was found", Err.LOAD)
-    drawing = sw.drawing.sw_new_drawing(app, template, paper)
+    drawing = sw.drawing.sw_new_drawing(app, template_path, paper)
     if drawing is None:
         raise ToolError("Failed to create the drawing document", Err.LOAD)
     sheet = value(drawing, "GetCurrentSheet")
-    sw.drawing.sw_set_sheet(sheet, paper, float(num), float(den), angle == "first", sheet_w, sheet_h)
+    sw.drawing.sw_set_sheet(sheet, paper, float(num), float(den), angle == "first", sheet_w, sheet_h,
+                            preserve_format=preserve_format)
 
     auto_scale_before = sw.drawing.sw_auto_view_scaling(app, False)
     try:
@@ -287,12 +303,12 @@ def create_drawing(ctx, projection, front_direction=None, up=None, model_path=No
                 room_w, room_h = x_hi - x_lo, y_hi - y_lo
                 if width > room_w or height > room_h:
                     wanted = float(num) / float(den) * min(room_w / width, room_h / height) * 0.95
-                    fitted = next((a / b for a, b in dwg.SCALES if a / b <= wanted), wanted)
+                    fitted = next((a / b for a, b in scales if a / b <= wanted), wanted)
                     iso.UseSheetScale = False
                     iso.ScaleDecimal = fitted
                     # the outline read just after creating the view can be too small: measure again and step
                     # down the standard scales until it really fits
-                    for smaller in [a / b for a, b in dwg.SCALES if a / b < fitted]:
+                    for smaller in [a / b for a, b in scales if a / b < fitted]:
                         outline = [float(v) for v in value(iso, "GetOutline")]
                         if outline[2] - outline[0] <= room_w and outline[3] - outline[1] <= room_h:
                             break
@@ -326,8 +342,10 @@ def create_drawing(ctx, projection, front_direction=None, up=None, model_path=No
         rows.append(row)
     title = doc_title(drawing)
     scale_text = f"{num:g}:{den:g}"
+    tpl_info = document.template_info(drawing, template_path)
+    tpl_info["path"] = template_path
     data = {"drawing": title, "model": path, "sheet_size": size_key, "projection": angle, "scale": scale_text,
-            "views": rows, "dimensions_imported": imported, "template": document.template_info(drawing, template)}
+            "views": rows, "dimensions_imported": imported, "template": tpl_info}
     data["layout"] = "spread" if spread and main_plan is not None else "packed"
     if slots is not None:
         data["end_view_side"], data["third_view_side"] = slots
@@ -395,7 +413,8 @@ def list_drawing_views(ctx, view=None):
     group="drawing",
     description="Add a sheet to the active drawing, after the last one, and make it active (activate: false keeps the current sheet active). A blank sheet has the size of the current sheet unless sheet_size is given, and has no views or title block. With copy_from {drawing, sheet} the sheet is copied, with its views, dimensions and annotations, from that sheet of an open drawing (drawing defaults to this one; open another drawing first with open_document). The copy keeps its source's size, so sheet_size cannot be combined with copy_from. After a copy the result says how many views and dimensions came across and lists every dangling dimension (not attached to the model) in dangling_dimensions. A name that is empty, already used, or contains any of / \\ : * ? \" < > | is refused and nothing changes. list_drawing_views shows the sheets; activate_sheet switches between them.",
     params={"name": {"type": "string", "description": "Name of the new sheet (not used yet; at most 50 characters)"},
-            "sheet_size": {"type": "string", "enum": ["A4", "A3", "A2", "A1", "A0"], "description": "Size of a blank sheet, landscape (default: the size of the current sheet)"},
+            "sheet_size": {"type": "string", "enum": ["A", "B", "C", "D", "E", "A4", "A3", "A2", "A1", "A0"],
+                           "description": "Size of a blank sheet, landscape (default: the size of the current sheet)"},
             "copy_from": {"type": "object", "description": "Copy a sheet instead of adding a blank one",
                           "properties": {"drawing": {"type": "string", "description": "Name or path of an open drawing (default: this drawing)"},
                                          "sheet": {"type": "string", "description": "Name of the sheet to copy"}},
@@ -421,7 +440,7 @@ def add_sheet(ctx, name, sheet_size=None, copy_from=None, activate=True):
         raise ToolError("activate must be true or false", Err.INPUT)
     size_key = None
     if sheet_size is not None:
-        size_key = str(sheet_size).strip().upper() if isinstance(sheet_size, str) else None
+        size_key = standards.normalize_sheet_size(sheet_size) if isinstance(sheet_size, str) else None
         if size_key not in dwg.SHEETS:
             raise ToolError(f"sheet_size must be one of {', '.join(dwg.SHEETS)} (landscape). Nothing was changed.",
                             Err.INPUT)
@@ -470,11 +489,14 @@ def add_sheet(ctx, name, sheet_size=None, copy_from=None, activate=True):
             raise ToolError(f"The drawing has no sheet '{wanted.strip()}'. Sheets: {', '.join(source_names)}. Nothing "
                             f"was changed.", Err.INPUT)
 
-    copied_from = source_row = source_dangling = None
+    copied_from = source_row = source_dangling = sheet_fmt = None
     if source is None:                                     # a blank sheet
         props = [float(v) for v in value(value(drawing, "GetCurrentSheet"), "GetProperties2")]
         paper, width, height = dwg.SHEETS[size_key] if size_key is not None else (int(props[0]), props[5], props[6])
-        made = sw.drawing.sw_new_sheet(drawing, name, paper, props[2], props[3], bool(props[4]), width, height)
+        effective_size = size_key or dwg.sheet_size(drawing)[2]
+        sheet_fmt = standards.find_sheet_format(app, effective_size, additional=True) or ""
+        made = sw.drawing.sw_new_sheet(drawing, name, paper, props[2], props[3], bool(props[4]), width, height,
+                                       sheet_format=sheet_fmt)
         if not made or name not in dwg.sheet_names(drawing):
             sw.drawing.sw_remove_sheet(drawing, name)
             sw.drawing.sw_activate_sheet(drawing, active_before)
@@ -519,6 +541,8 @@ def add_sheet(ctx, name, sheet_size=None, copy_from=None, activate=True):
     rows = [dwg.sheet_row(drawing, n, active) for n in dwg.sheet_names(drawing)]
     row = next(r for r in rows if r["name"] == name)
     data = {"sheet": row, "sheets": rows, "active_sheet": active}
+    if sheet_fmt:
+        data["sheet_format"] = os.path.basename(sheet_fmt)
     message = (f"Added sheet '{name}' ({row.get('size', '?')}, {row['views']} views, {row['dimensions']} dimensions) "
                f"after '{sheets_before[-1]}'. "
                f"{'It is the active sheet.' if active == name else 'The active sheet is still ' + active + '.'}")

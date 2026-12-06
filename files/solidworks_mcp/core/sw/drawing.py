@@ -122,10 +122,10 @@ def sw_set_cell(table, row: int, column: int, text: str) -> None:
     table._oleobj_.Invoke(dispid, 0, pythoncom.DISPATCH_PROPERTYPUT, 0, row, column, str(text))
 
 
-def sw_insert_bom(view, x: float, y: float, bom_type: int, configuration: str):
+def sw_insert_bom(view, x: float, y: float, bom_type: int, configuration: str, template: str = ""):
     try:
         # anchor 2 = top right corner; 0 = flat numbering
-        return view.InsertBomTable4(False, x, y, 2, bom_type, configuration, "", False, 0, False)
+        return view.InsertBomTable4(False, x, y, 2, bom_type, configuration, str(template or ""), False, 0, False)
     except Exception as e:
         logger.debug(f"InsertBomTable4: {e}")
         return None
@@ -277,9 +277,21 @@ def sw_close(app, title: str) -> None:
     app.CloseDoc(title)
 
 
-def sw_set_sheet(sheet, paper: int, num: float, den: float, first_angle: bool, width: float, height: float) -> None:
+def sw_set_sheet(sheet, paper: int, num: float, den: float, first_angle: bool, width: float, height: float,
+                 preserve_format: bool = False) -> None:
     try:
-        sheet.SetProperties2(paper, 13, num, den, first_angle, width, height, True)
+        template_in = 13  # swDwgTemplateNone
+        if preserve_format:
+            try:
+                props = [float(v) for v in value(sheet, "GetProperties2")]
+                if int(props[1]) != 13 and abs(props[5] - width) < 0.005 and abs(props[6] - height) < 0.005:
+                    template_in = int(props[1])  # keep existing company sheet format (e.g. 12 = swDwgTemplateCustom)
+                    if bool(props[4]) == first_angle:
+                        sw_set_scale(sheet, num, den)
+                        return
+            except Exception as e:
+                logger.debug(f"Read sheet properties before set: {e}")
+        sheet.SetProperties2(paper, template_in, num, den, first_angle, width, height, True)
     except Exception as e:
         logger.debug(f"SetProperties2 failed: {e}")
         sw_set_scale(sheet, num, den)
@@ -373,8 +385,11 @@ def sw_finish(drawing) -> None:
 
 
 def sw_new_sheet(drawing, name: str, paper: int, num: float, den: float, first_angle: bool, width: float,
-                 height: float) -> bool:
-    return bool(drawing.NewSheet4(name, paper, 13, num, den, first_angle, "", width, height, "", 0, 0, 0, 0, 1, 1))
+                 height: float, sheet_format: str = "") -> bool:
+    fmt = str(sheet_format or "")
+    template_in = 12 if (fmt and os.path.isfile(fmt)) else 13  # 12 = swDwgTemplateCustom, 13 = swDwgTemplateNone
+    return bool(drawing.NewSheet4(name, paper, template_in, num, den, first_angle, fmt if template_in == 12 else "",
+                                  width, height, "", 0, 0, 0, 0, 1, 1))
 
 
 def sw_remove_sheet(drawing, name: str) -> None:
