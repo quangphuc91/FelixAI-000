@@ -379,7 +379,8 @@ def dimension_rows(view, include_unreadable: bool = False) -> List[Dict]:
             dim = display.GetDimension2(0)
             kind = DIM_KINDS.get(int(display.Type2), "other")
             raw = float(dim.SystemValue)
-            row = {"name": str(dim.FullName).split("@")[0], "kind": kind,
+            full = str(dim.FullName)
+            row = {"name": full.split("@")[0], "full_name": full, "kind": kind,
                    "value": round(math.degrees(raw), 4) if kind == "angular" else round(raw * 1000, 4),
                    "unit": "deg" if kind == "angular" else "mm", "driven": bool(int(dim.DrivenState) == 1),
                    "_obj": display}
@@ -390,14 +391,15 @@ def dimension_rows(view, include_unreadable: bool = False) -> List[Dict]:
             logger.debug(f"Dimension skipped: {e}")
             if include_unreadable:
                 try:
-                    name = str(display.GetDimension2(0).FullName).split("@")[0]
+                    full = str(display.GetDimension2(0).FullName)
+                    name = full.split("@")[0]
                 except Exception:
-                    name = "?"
+                    full = name = "?"
                 try:
                     dangling = bool(value(value(display, "GetAnnotation"), "IsDangling"))
                 except Exception:
                     dangling = True
-                rows.append({"name": name, "unreadable": True, "dangling": dangling, "_obj": display})
+                rows.append({"name": name, "full_name": full, "unreadable": True, "dangling": dangling, "_obj": display})
     return rows
 
 
@@ -609,6 +611,68 @@ def tables(drawing) -> List[Tuple[str, object]]:
             feature = value(feature, "GetNextFeature")
         except Exception:
             feature = None
+    return found
+
+
+TABLE_ANNOTATION_KINDS = {0: "GeneralTableFeature", 2: "BomFeat"}
+
+
+def _table_key(table):
+    """Stable identifier for matching a table annotation across SOLIDWORKS API entry points."""
+    try:
+        name = str(value(value(table, "GetAnnotation"), "GetName") or "")
+        if name:
+            return ("name", name)
+    except Exception:
+        pass
+    try:
+        pos = tuple(round(float(v), 6) for v in value(value(table, "GetAnnotation"), "GetPosition"))
+        return ("pos", pos, int(table.RowCount), int(table.ColumnCount))
+    except Exception:
+        return ("id", id(table))
+
+
+def sheet_tables(drawing) -> List[Tuple[str, object]]:
+    """[(feature type, table annotation)] for general and BOM tables on the CURRENT sheet only."""
+    on_sheet = []
+    seen = set()
+    containers = []
+    try:
+        sheet_view = value(drawing, "GetFirstView")
+        if sheet_view is not None:
+            containers.append(sheet_view)
+    except Exception as e:
+        logger.debug(f"Sheet view tables: {e}")
+    containers.extend(views(drawing))
+    for container in containers:
+        try:
+            for table in (value(container, "GetTableAnnotations") or []):
+                key = _table_key(table)
+                if key not in seen:
+                    seen.add(key)
+                    on_sheet.append(table)
+        except Exception as e:
+            logger.debug(f"View tables: {e}")
+    if not on_sheet:
+        return []
+    matched = [(kind, table) for kind, table in tables(drawing) if _table_key(table) in seen]
+    if matched:
+        return matched
+    found = []
+    for table in on_sheet:
+        kind = None
+        try:
+            kind = TABLE_ANNOTATION_KINDS.get(int(value(table, "Type")))
+        except Exception:
+            pass
+        if kind is None:
+            try:
+                if value(table, "BomFeature") is not None:
+                    kind = "BomFeat"
+            except Exception:
+                pass
+        if kind in ("GeneralTableFeature", "BomFeat"):
+            found.append((kind, table))
     return found
 
 

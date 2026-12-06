@@ -144,6 +144,31 @@ def _dimension_plan(target, lookup, n_edges, n_points, ask, n):
     return chosen, mode, ask
 
 
+def _is_same_dim(app, a: dict, b: dict) -> bool:
+    """True when two dimension rows refer to the same IDisplayDimension object."""
+    if a.get("_obj") is not None and a.get("_obj") is b.get("_obj"):
+        return True
+    if app is not None and a.get("_obj") is not None and b.get("_obj") is not None:
+        try:
+            same = int(app.IsSame(a["_obj"], b["_obj"]))
+            if same in (0, 1):
+                return same == 1
+        except Exception:
+            pass
+    fa, fb = a.get("full_name"), b.get("full_name")
+    if fa and fb:
+        return fa.lower() == fb.lower()
+    return a.get("name", "").lower() == b.get("name", "").lower()
+
+
+def _dim_label(row: dict, rows: list) -> str:
+    """Short name when unique in `rows`, otherwise full_name to disambiguate collisions (e.g. D1@Sketch1)."""
+    short = row.get("name", "")
+    if sum(1 for r in rows if r.get("name", "").lower() == short.lower()) > 1:
+        return row.get("full_name") or short
+    return short
+
+
 def _add_one(ctx, drawing, target, entities, chosen, mode, place, added, n, total):
     """Add one planned dimension; refuse it (taken back out) when the same one is already there. Returns (its row,
     the ids between, the names of equal dimensions already in the view)."""
@@ -151,7 +176,6 @@ def _add_one(ctx, drawing, target, entities, chosen, mode, place, added, n, tota
     before = dwg.dimension_rows(target)
     for d in before:
         d["_ids"] = set(dwg.attached_ids(ctx.app, d["_obj"], entities))
-    names_before = {d["name"] for d in before}
     display = sw.drawing.sw_dimension(drawing, target, [row["_obj"] for row in chosen], mode, place[0], place[1])
     sw.drawing.sw_finish(drawing)
     if display is None:
@@ -159,14 +183,14 @@ def _add_one(ctx, drawing, target, entities, chosen, mode, place, added, n, tota
                         f"circles can be dimensioned; two crossing lines give an angle." +
                         (" Nothing of this call was added." if total > 1 else ""), Err.FEATURE)
     rows = dwg.dimension_rows(target)
-    new = [d for d in rows if d["name"] not in names_before]
+    new = [d for d in rows if not any(_is_same_dim(ctx.app, d, b) for b in before)]
     row = new[-1] if new else (rows[-1] if rows else {})
     between = [c["id"] for c in chosen]
 
     def same_size(d):
         return d.get("kind") == row.get("kind") and abs(d.get("value", 1e9) - row.get("value", -1e9)) < 1e-4
 
-    twin = [d["name"] for d in before if same_size(d) and d["_ids"] == set(between)]
+    twin = [_dim_label(d, before) for d in before if same_size(d) and d["_ids"] == set(between)]
     if twin and new:                                       # the same dimension again: take it back out
         sw.drawing.sw_delete_dimension(drawing, row["_obj"])
         sw.drawing.sw_finish(drawing)
@@ -175,7 +199,7 @@ def _add_one(ctx, drawing, target, entities, chosen, mode, place, added, n, tota
                         f"or delete it with delete_drawing_dimension first).", Err.INPUT, {"existing": twin[0]})
     if new:
         added.append(row["_obj"])
-    equal = [d["name"] for d in before if same_size(d)]
+    equal = [_dim_label(d, before) for d in before if same_size(d)]
     row.pop("_obj", None)
     return row, between, equal
 
@@ -210,9 +234,9 @@ def _onto_sheet(drawing, target, rows, sheet_w_mm: float, sheet_h_mm: float):
         if not inside((x, y)):
             x, y = min(max(x, lo_x), hi_x), min(max(y, lo_y), hi_y)
         if sw.drawing.sw_move_annotation(row["_obj"], x / 1000.0, y / 1000.0):
-            moved.append(row["name"])
+            moved.append(_dim_label(row, rows))
         else:
-            stuck.append(row["name"])
+            stuck.append(_dim_label(row, rows))
     return moved, stuck
 
 
@@ -247,19 +271,29 @@ def arrange_dimensions(ctx, view=None, spacing=None, unit=None):
         sw.drawing.sw_align_dimensions(drawing, [row["_obj"] for row in before], gap / 1000.0)
         moved_in, stuck = _onto_sheet(drawing, target, dwg.dimension_rows(target), sheet_w * 1000, sheet_h * 1000)
         wrapped += [[str(target.Name), name] for name in moved_in]
-        after = {d["name"]: d for d in dwg.dimension_rows(target)}
+        after_rows = dwg.dimension_rows(target)
         for name in stuck:
             off_sheet.append([str(target.Name), name])
-        for name, d in after.items():
+        for d in after_rows:
+            label = _dim_label(d, after_rows)
             p = d["at_sheet"]
-            if not (0 <= p[0] <= sheet_w * 1000 and 0 <= p[1] <= sheet_h * 1000) and [str(target.Name), name] not in off_sheet:
-                off_sheet.append([str(target.Name), name])
+            if not (0 <= p[0] <= sheet_w * 1000 and 0 <= p[1] <= sheet_h * 1000) and [str(target.Name), label] not in off_sheet:
+                off_sheet.append([str(target.Name), label])
         moved, rows = 0, []
+        unmatched = list(after_rows)
         for row in before:
-            now = after.get(row["name"], row)
+            now = next((d for d in unmatched if _is_same_dim(ctx.app, row, d)), None)
+            if now is not None:
+                unmatched.remove(now)
+            else:
+                now = row
             if math.dist(now["at_sheet"], row["at_sheet"]) > 0.05:
                 moved += 1
-            rows.append({"name": row["name"], "value": row["value"], "unit": row["unit"], "at_sheet": now["at_sheet"]})
+            entry_row = {"name": _dim_label(row, before), "value": row["value"], "unit": row["unit"],
+                         "at_sheet": now["at_sheet"]}
+            if row.get("full_name"):
+                entry_row["full_name"] = row["full_name"]
+            rows.append(entry_row)
         moved_total += moved
         report.append({"view": str(target.Name), "dimensions": rows, "moved": moved})
     sw.drawing.sw_finish(drawing)
@@ -289,20 +323,24 @@ _ROUND_KINDS = {5: "radius", 6: "diameter"}           # IDisplayDimension.Type2 
 
 
 def _find_dimensions(drawing, name, views):
-    """[(view, row)] of the dimensions called `name` (as list_drawing_views shows them, ignoring case)."""
+    """[(view, row)] of the dimensions matching `name` (full_name exact match first, else short name, ignoring case)."""
     wanted = str(name or "").strip().lower()
     if not wanted:
         raise ToolError("Give the dimension name as list_drawing_views(view=...) shows it, e.g. RD1", Err.INPUT)
-    found = []
+    by_full, by_short = [], []
     for view in views:
         for row in dwg.dimension_rows(view):
-            if row["name"].lower() == wanted:
-                found.append((view, row))
-    return found
+            if str(row.get("full_name") or "").lower() == wanted:
+                by_full.append((view, row))
+            elif row["name"].lower() == wanted:
+                by_short.append((view, row))
+    return by_full or by_short
 
 
 def _known(views) -> str:
-    names = [f"{row['name']} ({v.Name})" for v in views for row in dwg.dimension_rows(v)]
+    pairs = [(v, row) for v in views for row in dwg.dimension_rows(v)]
+    all_rows = [row for _, row in pairs]
+    names = [f"{_dim_label(row, all_rows)} ({v.Name})" for v, row in pairs]
     return ", ".join(names[:40]) or "none"
 
 
@@ -473,8 +511,9 @@ def set_dimension_precision(ctx, decimals, dimension=None, view=None, tolerance_
         if not found:
             raise ToolError(f"No dimension named '{dimension}' on this sheet. Dimensions: {_known(views)}", Err.INPUT)
         if len(found) > 1:
-            raise ToolError(f"{dimension} is in {len(found)} views ({', '.join(str(v.Name) for v, _ in found)}); "
-                            f"give view instead", Err.INPUT)
+            choices = ", ".join(f"{r.get('full_name') or r['name']} ({v.Name})" for v, r in found)
+            raise ToolError(f"{dimension} matches {len(found)} dimensions ({choices}); "
+                            f"give its full_name or give view instead", Err.INPUT)
     else:
         target = dwg.find_view(drawing, view, "set_dimension_precision")
         found = [(target, row) for row in dwg.dimension_rows(target)]
@@ -520,6 +559,10 @@ def delete_drawing_dimension(ctx, view, dimension):
     if not found:
         raise ToolError(f"{target.Name} has no dimension named '{dimension}'. Its dimensions: {_known([target])}",
                         Err.INPUT)
+    if len(found) > 1:
+        choices = ", ".join(r.get("full_name") or r["name"] for _, r in found)
+        raise ToolError(f"'{dimension}' matches {len(found)} dimensions in {target.Name} ({choices}); "
+                        f"pass the full_name to delete a specific one.", Err.INPUT)
     _, row = found[0]
     count = len(dwg.dimension_rows(target))
     if not sw.drawing.sw_delete_dimension(drawing, row["_obj"]) or len(dwg.dimension_rows(target)) != count - 1:
@@ -562,8 +605,9 @@ def set_dimension_style(ctx, dimension, kind=None, text_color=None):
     if not found:
         raise ToolError(f"No dimension named '{dimension}' on this sheet. Dimensions: {_known(views)}", Err.INPUT)
     if len(found) > 1:
-        raise ToolError(f"{dimension} is in {len(found)} views ({', '.join(str(v.Name) for v, _ in found)}); "
-                        f"rename or delete one first", Err.INPUT)
+        choices = ", ".join(f"{r.get('full_name') or r['name']} ({v.Name})" for v, r in found)
+        raise ToolError(f"{dimension} matches {len(found)} dimensions ({choices}); "
+                        f"pass the full_name or delete one first", Err.INPUT)
     view, row = found[0]
     display = row["_obj"]
     current = _ROUND_KINDS.get(int(display.Type2))
@@ -585,7 +629,7 @@ def set_dimension_style(ctx, dimension, kind=None, text_color=None):
     if colorref is not None:
         sw.drawing.sw_set_annotation_color(display, colorref)
     sw.common.sw_redraw(drawing)
-    after = next((r for r in dwg.dimension_rows(view) if r["name"] == row["name"]), row)
+    after = next((r for r in dwg.dimension_rows(view) if _is_same_dim(ctx.app, r, row)), row)
     data = {"view": str(view.Name), "dimension": row["name"], "kind": _ROUND_KINDS.get(int(after["_obj"].Type2),
                                                                                        after["kind"]),
             "value": after["value"], "unit": after["unit"]}
@@ -696,11 +740,11 @@ def add_bom_column(ctx, property, title=None):
     if not prop:
         raise ToolError("Give the name of the custom property to show", Err.INPUT)
     heading = str(title).strip() if title is not None and str(title).strip() else prop
-    boms = [t for kind, t in dwg.tables(drawing) if kind == "BomFeat"]
+    boms = [t for kind, t in dwg.sheet_tables(drawing) if kind == "BomFeat"]
     if not boms:
-        raise ToolError("The drawing has no bill of materials: add_bom_table first", Err.INPUT)
+        raise ToolError("The active sheet has no bill of materials: add_bom_table first", Err.INPUT)
     if len(boms) > 1:
-        raise ToolError(f"The drawing has {len(boms)} bills of materials; this tool works on a drawing with one",
+        raise ToolError(f"The active sheet has {len(boms)} bills of materials; this tool works on a sheet with one",
                         Err.INPUT)
     table = boms[0]
     columns = int(table.ColumnCount)
@@ -763,8 +807,8 @@ def add_bom_table(ctx, view=None, bom_type="top_level", x_sheet=None, y_sheet=No
     target = dwg.assembly_view(drawing, view, "add_bom_table")
     width, height, _ = dwg.sheet_size(drawing)
     place = dwg.sheet_place(drawing, x_sheet, y_sheet, (width - 0.010, height - 0.010))
-    if any(kind == "BomFeat" for kind, _ in dwg.tables(drawing)):
-        raise ToolError("The drawing already has a bill of materials table.", Err.INPUT)
+    if any(kind == "BomFeat" for kind, _ in dwg.sheet_tables(drawing)):
+        raise ToolError("The active sheet already has a bill of materials table.", Err.INPUT)
     configuration = ""
     try:
         configuration = str(target.ReferencedConfiguration or "")
@@ -814,7 +858,7 @@ def add_balloons(ctx, view=None, layout="square"):
             raise ToolError(f"SolidWorks added no balloons to {target.Name}: every item it shows already has its balloon "
                             f"in {', '.join(elsewhere)} (each item is ballooned once per sheet).", Err.INPUT)
         raise ToolError(f"SolidWorks added no balloons to {target.Name}.", Err.FEATURE)
-    has_bom = any(kind == "BomFeat" for kind, _ in dwg.tables(drawing))
+    has_bom = any(kind == "BomFeat" for kind, _ in dwg.sheet_tables(drawing))
     data = {"view": str(target.Name), "balloons": rows, "count": len(rows), "items": [r["item"] for r in rows],
             "layout": key}
     message = f"Added {len(rows)} balloons to {target.Name}: items {', '.join(data['items'])}"
