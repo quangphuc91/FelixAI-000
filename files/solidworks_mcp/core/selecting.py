@@ -4,6 +4,7 @@ tools and by tools that need faces selected first (shell).
 """
 
 import hashlib
+import math
 
 import pythoncom
 import win32com.client
@@ -123,10 +124,19 @@ def edge_passes(geo, edge_type, parallel_to) -> bool:
     return True
 
 
+def tolerance_m(tolerance, unit=None) -> float:
+    """Convert optional pick tolerance to metres; 0 is a valid exact-match tolerance (None -> default 0.5 mm)."""
+    if tolerance is None:
+        return geometry.PICK_TOLERANCE_M
+    if isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)) or not math.isfinite(tolerance) or tolerance < 0:
+        raise ToolError("tolerance must be a finite number, 0 or more", Err.INPUT)
+    return units.to_m(float(tolerance), unit)
+
+
 def pick_faces(doc, points=None, face_ids=None, normal=None, append=False, unit=None, tolerance=None):
     """Select faces by point, id or normal direction. Returns a result; raises ToolError."""
     unit_str = units.label(unit)
-    tol = units.to_m(tolerance, unit) if tolerance else geometry.PICK_TOLERANCE_M
+    tol = tolerance_m(tolerance, unit)
     pts = geometry.points_to_m(points, unit)
     faces = geometry.all_faces(doc)
     if not faces:

@@ -150,7 +150,7 @@ def select_edges(ctx, points=None, face_points=None, edge_ids=None, edge_type=No
     if loop not in ("all", "outer", "inner"):
         raise ToolError("loop must be all, outer or inner", Err.INPUT)
 
-    tol = ctx.to_m(tolerance, unit) if tolerance else geometry.PICK_TOLERANCE_M
+    tol = selecting.tolerance_m(tolerance, unit)
     pts = geometry.points_to_m(points, unit)
     face_pts = geometry.points_to_m(face_points, unit)
     if len(face_pts) > 2:

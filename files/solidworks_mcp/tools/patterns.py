@@ -18,6 +18,8 @@ NON_BODY_FEATURE_TYPES = {
     "CommentsFolder", "FavoriteFolder", "HistoryFolder", "SelectionSetFolder", "SensorFolder",
     "DocsFolder", "DetailCabinet", "SurfaceBodyFolder", "SolidBodyFolder", "EnvFolder",
     "InkMarkupFolder", "EqnFolder", "MaterialFolder", "CoordSys", "RefPoint",
+    "WeldmentFeature", "CutListFolder", "SheetMetal", "FlatPattern", "FtrFolder",
+    "DesignTableFeature", "MateGroup",
 }
 
 
@@ -78,7 +80,11 @@ def _select_features(doc, names, mark) -> None:
 
 
 def _dead_feature(doc, feat, volume_before, data) -> bool:
-    """Record the volume change; a pattern that changed nothing is deleted. True = it was dead."""
+    """Record the volume change; a pattern/mirror with a rebuild error or zero volume change is deleted. True = dead."""
+    if model.feature_error(feat):
+        model.delete_feature(doc, feat)
+        data["rebuild_error"] = True
+        return True
     after = model.volume_mm3(doc)
     if volume_before is None or after is None:
         return False
@@ -174,8 +180,9 @@ def linear_pattern(ctx, count, spacing, direction, features=None, unit=None, dir
         data["count2"], data["spacing2"] = count2, spacing2
         layout += f", {count2} x {spacing2}{unit_str} along {data['direction2']}"
     if _dead_feature(doc, feat, volume_before, data):
-        raise ToolError(f"Not created: patterning {', '.join(names)} {layout} would not change the model - "
-                        f"the new instances fall outside the body. Check the direction and spacing.",
+        why = ("reported a rebuild error (some instances failed or fell outside the body)"
+               if data.get("rebuild_error") else "would not change the model - the new instances fall outside the body")
+        raise ToolError(f"Not created: patterning {', '.join(names)} {layout} {why}. Check the direction and spacing.",
                         Err.FEATURE, {"features": names, "direction": data["direction"]})
     return ok(f"{feat.Name}: {', '.join(names)} patterned {layout} ({count * count2} instances)", data)
 
@@ -330,9 +337,11 @@ def circular_pattern(ctx, count, axis=None, features=None, angle_between=None, f
     if not equal_spacing:
         data["angle_between"] = float(angle_between)
     if _dead_feature(doc, feat, volume_before, data):
-        raise ToolError(f"Not created: patterning {', '.join(names)} about {axis_name} would not change the "
-                        f"model - the new instances coincide with the original or fall outside the body. "
-                        f"Check the axis.", Err.FEATURE, {"features": names, "axis": axis_name})
+        why = ("reported a rebuild error (some instances failed or fell outside the body)"
+               if data.get("rebuild_error") else
+               "would not change the model - the new instances coincide with the original or fall outside the body")
+        raise ToolError(f"Not created: patterning {', '.join(names)} about {axis_name} {why}. Check the axis.",
+                        Err.FEATURE, {"features": names, "axis": axis_name})
     return ok(f"{feat.Name}: {', '.join(names)} patterned about {axis_name}, {layout}", data)
 
 
@@ -400,7 +409,9 @@ def mirror_feature(ctx, plane, features=None, unit=None, face_x=None, face_y=Non
     data = {"feature_name": feat.Name, "features": names, "plane": plane_name,
             "solid_bodies": model.solid_body_count(doc), "api_method": method_used}
     if _dead_feature(doc, feat, volume_before, data):
-        raise ToolError(f"Not created: mirroring {', '.join(names)} about {plane_name} would not change the "
-                        f"model - the copy coincides with the original or falls outside the body.",
+        why = ("reported a rebuild error (the mirrored copy failed to rebuild on the body)"
+               if data.get("rebuild_error") else
+               "would not change the model - the copy coincides with the original or falls outside the body")
+        raise ToolError(f"Not created: mirroring {', '.join(names)} about {plane_name} {why}.",
                         Err.FEATURE, {"features": names, "plane": plane_name})
     return ok(f"{feat.Name}: {', '.join(names)} mirrored about {plane_name}", data)

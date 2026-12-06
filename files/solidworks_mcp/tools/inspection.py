@@ -190,8 +190,7 @@ def measure_distance(ctx, point1=None, point2=None, between="points", tolerance=
     between = (between or "points").strip().lower()
     if between not in ("points", "faces", "edges"):
         raise ToolError("between must be points, faces or edges", Err.INPUT)
-    if tolerance is not None and (isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)) or tolerance < 0):
-        raise ToolError("tolerance must be a number, 0 or more", Err.INPUT)
+    tol = selecting.tolerance_m(tolerance, unit)
     if doc_type(doc) == 2 and (ref1 is not None or ref2 is not None or between != "points"):
         return _in_assembly(doc, point1, point2, ref1, ref2, between, unit)
     if ref1 is not None or ref2 is not None:
@@ -210,7 +209,6 @@ def measure_distance(ctx, point1=None, point2=None, between="points", tolerance=
                 "delta": {"x": _length(delta[0], unit), "y": _length(delta[1], unit), "z": _length(delta[2], unit)}}
         return ok(f"Distance {data['distance']} {unit_str}", data)
 
-    tol = ctx.to_m(tolerance, unit) if tolerance else geometry.PICK_TOLERANCE_M
     picked, described = [], []
     if between == "faces":
         faces = geometry.all_faces(doc)

@@ -412,8 +412,12 @@ def _edit_mate(ctx, asm, name, value=None, flip_dimension=False, flip_alignment=
         return sw.mates.sw_modify_mate(asm, feat, values)
 
     def restore_old():
+        restore = dict(old)
+        restore["MateAlignment"] = current_align
+        if mate_type == 6 and "FlipDimension" in restore:
+            restore["FlipDimension"] = bool(flip_dimension)          # True turns it over: only to undo a flip
         try:
-            apply(dict(old, MateAlignment=current_align, FlipDimension=False))
+            apply(restore)
             sw.common.sw_clear_selection(asm)
         except Exception as e:
             logger.warning(f"Could not restore {mate_name}: {e}")
@@ -430,7 +434,7 @@ def _edit_mate(ctx, asm, name, value=None, flip_dimension=False, flip_alignment=
     done = apply(new)
     sw.common.sw_clear_selection(asm)
     side_wrong = False
-    if done and mate_type == 6 and "Angle" in old and "Angle" in new:
+    if done and mate_type == 6 and (new_value is not None or flip_dimension) and "Angle" in old and "Angle" in new:
         a0, a1 = math.degrees(old["Angle"]), math.degrees(new["Angle"])
         same, other = abs(a1 - a0), a0 + a1
         if abs(other - same) > 0.5:                                   # otherwise the two sides look alike
@@ -453,15 +457,7 @@ def _edit_mate(ctx, asm, name, value=None, flip_dimension=False, flip_alignment=
                         Err.FEATURE, {"mate": mate_name})
     broken = sorted(n for n in assembly.mate_problems(asm) if n not in problems_before)
     if not done or broken:
-        restore = dict(old)
-        restore["MateAlignment"] = current_align
-        if mate_type == 6 and "FlipDimension" in restore:
-            restore["FlipDimension"] = bool(flip_dimension)          # True turns it over: only to undo a flip
-        try:
-            apply(restore)
-            sw.common.sw_clear_selection(asm)
-        except Exception as e:
-            logger.warning(f"Could not restore {mate_name}: {e}")
+        restore_old()
         still = sorted(n for n in assembly.mate_problems(asm) if n not in problems_before)
         detail = ""
         if broken:
