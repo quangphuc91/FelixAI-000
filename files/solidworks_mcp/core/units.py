@@ -68,6 +68,8 @@ MAX_SIZE_M = 500.0          # a SolidWorks model fits in a 1000 m cube
 def check_size(value_m, label: str) -> None:
     """Refuse a size that is not a positive number inside the modelling space."""
     import math
+    if isinstance(value_m, bool):
+        raise ToolError(f"{label} must be a number", Err.INPUT)
     try:
         size = float(value_m)
     except (TypeError, ValueError):
@@ -81,6 +83,12 @@ def check_size(value_m, label: str) -> None:
 
 def size_m(size, unit, label: str) -> float:
     """A size given by the caller, in metres; refused unless it is a positive number inside the modelling space."""
-    numeric = isinstance(size, (int, float)) and not isinstance(size, bool)
-    check_size(to_m(size, unit) if numeric else size, label)
-    return to_m(size, unit)
+    if isinstance(size, bool):
+        raise ToolError(f"{label} must be a number", Err.INPUT)
+    try:
+        numeric = float(size)
+    except (TypeError, ValueError):
+        raise ToolError(f"{label} must be a number", Err.INPUT)
+    metres = to_m(numeric, unit)
+    check_size(metres, label)
+    return metres

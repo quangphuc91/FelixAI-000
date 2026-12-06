@@ -80,18 +80,15 @@ def test_knowhow_topics_and_summary_parse_cleanly():
     assert knowhow.find("In short") is not None
 
 
-@pytest.mark.xfail(strict=True, reason="M2 schema fix: extrude_surface requires depth at runtime")
 def test_extrude_surface_schema_declares_depth_required():
     assert "depth" in registry.TOOLS["extrude_surface"].schema["required"]
 
 
-@pytest.mark.xfail(strict=True, reason="M2 schema fix: convert_to_sheet_metal requires thickness and bend_edges at runtime")
 def test_convert_to_sheet_metal_schema_declares_all_required_params():
     req = set(registry.TOOLS["convert_to_sheet_metal"].schema["required"])
     assert {"fixed_face", "thickness", "bend_edges"}.issubset(req)
 
 
-@pytest.mark.xfail(strict=True, reason="M2 schema fix: set_units enum omits 'ft' supported by core/units.py")
 def test_set_units_schema_includes_ft():
     enum = registry.TOOLS["set_units"].schema["properties"]["unit"]["enum"]
     assert "ft" in enum

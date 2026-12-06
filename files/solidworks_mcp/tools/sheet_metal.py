@@ -1318,11 +1318,11 @@ def sheet_metal_base_flange(ctx, thickness, bend_radius=None, k_factor=0.5, dept
               'description': 'Put the thickness on the other side'},
      'unit': {'type': 'string',
               'description': 'Unit for the coordinates, thickness and bend_radius (mm, cm, m, inch or ft)'}},
-    required=['fixed_face'],
+    required=['fixed_face', 'bend_edges', 'thickness'],
     needs='part',
     clears_selection=True,
 )
-def convert_to_sheet_metal(ctx, fixed_face, method="convert", bend_edges=None, thickness=None,
+def convert_to_sheet_metal(ctx, fixed_face, bend_edges, thickness, method="convert",
                            bend_radius=None, k_factor=0.5, flip=False, unit=None):
     doc = ctx.doc
     unit_str = units.label(unit)

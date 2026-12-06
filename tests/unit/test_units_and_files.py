@@ -49,17 +49,18 @@ def test_units_conversions_and_check_size():
     assert exc.value.code == Err.INPUT
 
 
-@pytest.mark.xfail(strict=True, reason="M2 bug: units.check_size accepts Python bool True as 1.0 m")
 def test_units_check_size_rejects_bool():
     with pytest.raises(ToolError) as exc:
         units.check_size(True, "depth")
     assert exc.value.code == Err.INPUT
 
 
-@pytest.mark.xfail(strict=True, reason="M2 bug: units.size_m validates numeric strings in metres instead of converted unit")
 def test_units_size_m_accepts_numeric_string_in_mm():
     # "600" mm == 0.6 m (valid!), not 600 m (> 500 m limit)
     assert units.size_m("600", "mm", "length") == pytest.approx(0.6)
+    with pytest.raises(ToolError) as exc:
+        units.size_m(True, "mm", "length")
+    assert exc.value.code == Err.INPUT
 
 
 # ---------------------------------------------------------------- files

@@ -5,8 +5,8 @@ from ..core.api import ok, tool, units
 
 @tool(
     group="core",
-    description="Set the default length unit, mm, inch, cm or m, used when a tool's unit input is left out.",
-    params={"unit": {"type": "string", "enum": ["mm", "inch", "m", "cm"], "description": "New default length unit"}},
+    description="Set the default length unit (mm, inch, cm, m or ft), used when a tool's unit input is left out.",
+    params={"unit": {"type": "string", "enum": ["mm", "inch", "m", "cm", "ft"], "description": "New default length unit"}},
     required=["unit"],
 )
 def set_units(ctx, unit):

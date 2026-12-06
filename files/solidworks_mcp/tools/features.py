@@ -20,8 +20,7 @@ CUT_END_CONDITIONS = {"blind": 0, "through_all": 1, "mid_plane": 6, "through_all
                               'up_to_next)'},
      'end_condition': {'type': 'string',
                        'enum': ['blind', 'through_all', 'mid_plane', 'up_to_next'],
-                       'default': 'blind',
-                       'description': 'blind = to depth; mid_plane = depth split equally both sides of '
+                       'description': 'blind (default) = to depth; mid_plane = depth split equally both sides of '
                                       'the sketch; through_all / up_to_next need existing geometry in '
                                       'that direction'},
      'flip': {'type': 'boolean', 'default': False, 'description': 'Extrude in the opposite direction'},
@@ -134,8 +133,7 @@ def extrude_sketch(ctx, depth=None, both_directions=False, unit=None, flip=False
                'description': 'Cut depth (total depth for mid_plane; ignored for through_all)'},
      'end_condition': {'type': 'string',
                        'enum': ['blind', 'through_all', 'mid_plane', 'through_all_both'],
-                       'default': 'blind',
-                       'description': 'blind = to depth; through_all = through the whole body in one '
+                       'description': 'blind (default) = to depth; through_all = through the whole body in one '
                                       'direction; through_all_both = both directions; mid_plane = '
                                       'depth split equally both sides of the sketch'},
      'flip': {'type': 'boolean', 'default': False, 'description': 'Cut in the opposite direction'},

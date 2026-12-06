@@ -77,12 +77,9 @@ def test_sketch_require_defined_does_not_leak_last_define_across_documents():
     assert core_sketch.require_defined(doc_b, "Sketch1") == ""
 
 
-@pytest.mark.xfail(strict=True, reason="M2 P1 bug: extrude_sketch/cut_extrude schema default 'blind' overrides legacy through_all=True")
-def test_cut_extrude_explicit_default_blind_does_not_override_through_all():
-    # If an MCP client materializes schema default end_condition='blind' alongside through_all=True,
-    # legacy callers expect through_all not to fail asking for depth.
-    assert "default" not in features_tool.cut_extrude.__wrapped__.__dict__ if hasattr(features_tool.cut_extrude, "__wrapped__") else True
+def test_cut_extrude_and_extrude_sketch_omit_default_blind_in_schema():
     from solidworks_mcp.core import registry
 
-    prop = registry.TOOLS["cut_extrude"].schema["properties"]["end_condition"]
-    assert "default" not in prop
+    for tool_name in ("extrude_sketch", "cut_extrude"):
+        prop = registry.TOOLS[tool_name].schema["properties"]["end_condition"]
+        assert "default" not in prop

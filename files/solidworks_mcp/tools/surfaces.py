@@ -18,10 +18,11 @@ logger = logging.getLogger(__name__)
                                       'depth on each side'},
      'flip': {'type': 'boolean', 'default': False, 'description': 'Extrude in the opposite direction'},
      'unit': {'type': 'string', 'description': 'Unit of depth (mm, cm, m, inch or ft)'}},
+    required=['depth'],
     needs='part',
     clears_selection=True,
 )
-def extrude_surface(ctx, depth=None, end_condition="blind", flip=False, unit=None):
+def extrude_surface(ctx, depth, end_condition="blind", flip=False, unit=None):
     doc = ctx.doc
     condition = str(end_condition or "blind").strip().lower()
     if condition not in ("blind", "mid_plane"):
