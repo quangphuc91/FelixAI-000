@@ -15,10 +15,10 @@ from typing import Any, Dict, Optional
 
 
 # The end of every unexpected internal error (a tool that crashed), never of an ordinary refusal.
-SUPPORT_LINE = ("This is a bug in the SolidWorks MCP server, not something you did. Please run "
+SUPPORT_LINE = ("This is a bug in the FelixAI SolidWorks MCP server, not something you did. Please run "
                 "`solidworks-mcp doctor` (or `python -m solidworks_mcp doctor` in the server's folder) and send "
-                "the report it writes, with what you asked, as a new issue on the project's GitHub Issues page: "
-                "https://github.com/adinomyerson/FullyDefined-AI-for-SOLIDWORKS/issues")
+                "the report it writes, with what you asked, as a new issue on the FelixAI GitHub Issues page: "
+                "https://github.com/quangphuc91/FelixAI/issues")
 
 
 class Err(IntEnum):

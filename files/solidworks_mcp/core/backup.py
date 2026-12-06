@@ -57,7 +57,8 @@ logger = logging.getLogger(__name__)
 # feature) must first call before() for that save, or add itself to SAVING_TOOLS, or (core/autosave.py, after after())
 # save only when may_save() says so and report the save with saved_by_server(), so the user's changed files are
 # copied while they are still the original. A save that skips this loses the original with no copy.
-FOLDER_NAME = "FullyDefined backups"
+FOLDER_NAME = "FelixAI backups"
+LEGACY_FOLDER_NAME = "FullyDefined backups"
 NOT_REPLACED = ("Couldn't back up {file}, so I didn't replace it. Save under a new name, or free space / check "
                 "permissions.")
 SAVING_TOOLS = {"save_document", "close_document", "create_drawing"}        # tools that can save documents in place

@@ -137,7 +137,7 @@ class Connection:
         revision is let through: the self-check logs it. The connection stays, so the next call reports the same."""
         major = major_of(self.revision)
         if major is not None and major < MIN_MAJOR:
-            raise ToolError(f"This is SOLIDWORKS {year_of(major)} (revision {self.revision}). FullyDefined needs "
+            raise ToolError(f"This is SOLIDWORKS {year_of(major)} (revision {self.revision}). FelixAI needs "
                             f"SOLIDWORKS {year_of(MIN_MAJOR)} or later. Update SOLIDWORKS, then try again.",
                             Err.VERSION, {"revision": str(self.revision), "lowest_supported": year_of(MIN_MAJOR)})
 

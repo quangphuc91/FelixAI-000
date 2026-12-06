@@ -1,4 +1,4 @@
-# SolidWorks MCP: how to operate SolidWorks through these tools
+# FelixAI: how to operate SOLIDWORKS through these tools
 
 ## In short
 

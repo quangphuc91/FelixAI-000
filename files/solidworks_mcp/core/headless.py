@@ -16,7 +16,7 @@ import types
 
 from .results import Err, ToolError
 
-MESSAGE = "FullyDefined needs Windows with SOLIDWORKS installed."
+MESSAGE = "FelixAI needs Windows with SOLIDWORKS installed."
 
 # Every Windows-only module the package imports (a test checks the list stays complete).
 NAMES = ("pythoncom", "pywintypes", "win32api", "win32con", "win32event", "win32gui", "win32process", "win32ts",

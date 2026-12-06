@@ -352,7 +352,7 @@ function Unregister-AppsEntry([string]$installDir) {
 
 # The Start menu shortcut the .exe adds. Its name holds an en dash; this file stays plain ASCII.
 function Get-StartShortcut {
-    return Join-Path ([Environment]::GetFolderPath('Programs')) "FullyDefined $([char]0x2013) Getting started.url"
+    return Join-Path ([Environment]::GetFolderPath('Programs')) "FelixAI $([char]0x2013) Getting started.url"
 }
 
 # Never delete or replace a folder that is not this program's install: a mistyped -InstallDir must do no harm.
