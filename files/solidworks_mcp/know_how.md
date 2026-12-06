@@ -21,7 +21,8 @@
   you report comes from a measurement of the finished model in this run; one you work out says "estimate" and how.
   At the end measure, save, and check `list_open_documents`: report a file saved only if it shows nothing unsaved.
 - A refused call changed nothing: read the message, fix the input, try again. Never repeat a call unchanged.
-- Lengths are in mm unless the user says otherwise; every length tool takes `unit`.
+- Lengths default to **inch (IPS)** under AESI / US standards unless the user says otherwise; every length tool takes `unit` (`inch`, `ft`, `mm`, `cm`, `m`).
+- Company templates, sheet formats, BOM templates, `AESI MATERIALS.sldmat`, and `Weldment Profiles\INCH\` are loaded from `C:\AESI` (PDM vault) first, then SOLIDWORKS File Locations; if a company template is not found, inform the user before falling back.
 - A call that hangs or reports busy means SolidWorks shows a dialog: ask the user to answer it in SolidWorks.
 - Select faces and edges by points. Face, edge and sketch-entity ids hold only until a change: list again first.
 - Do not open, change or close documents you did not create or were not asked to use.
@@ -57,6 +58,14 @@
   `list_equations` and `measure_part` show where the work stands.
 - **There is no undo:** reverse with the matching tool (`delete_feature` with `delete_sketch` true, `set_dimension`
   back). A deleted feature does not come back; ask before deleting anything the user did not name.
+
+## AESI US / ANSI Standards
+
+- **Units & Projection:** Default unit system is **IPS (`inch`)**, **Third-Angle (`third`)** projection, **ANSI** drafting standard, and ASME fractional drawing scales (`4:1, 2:1, 1:1, 1:2, 1:4, 1:8, 1:12, 1:16, 1:24, 1:32, 1:48`). Switch explicitly with `set_units(unit="mm")` or per-call `unit="mm"` only when working on a metric part.
+- **Company PDM Vault (`C:\AESI`):** `create_new_part` (`AESI Part.prtdot` or `template="profile"` for `AESI Profile Part.prtdot`), `create_new_assembly` (`AESI Assembly.asmdot`), `create_drawing` (`AESI Drawing - B.drwdot` / `AESI Drawing - E.drwdot`), `add_sheet` (`AESI ADDITIONAL SHEETS - B/E.slddrt`), and `add_bom_table` (`AESI Drawing BOM.sldbomtbt`) automatically resolve from `C:\AESI` first, then SOLIDWORKS File Locations. Check `get_solidworks_info` to inspect detected vault assets; if a company template is missing, ask the user before proceeding with generic templates.
+- **Materials & Weldments:** `list_materials` / `set_material` prioritize `AESI MATERIALS.sldmat` before SOLIDWORKS built-in libraries. `structural_member` searches `C:\AESI\Weldment Profiles` first (e.g., `standard="INCH"`, `type="A500 ST TUBE"`, `size="1.5x1.5x0.125"` or `type="8020 15 SERIES"`, `size="1515"`).
+- **Hole Wizard:** `hole_wizard` defaults to **ANSI Inch** (`#6-32`, `#8-32`, `#10-24`, `#10-32`, `1/4-20`, `3/8-16`, `1/2-13`; Fractional/Number/Letter drills `'1/4'`, `'#7'`, `'F'`; SHCS counterbore & 82° countersink) and automatically routes `M6` / `6.5mm` calls to metric ISO.
+- **PDM Safety:** Never save scratch or temporary files inside `C:\AESI\Administration\...` or checked-in vault folders unless explicitly requested.
 
 ## Before you start
 

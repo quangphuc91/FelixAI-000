@@ -1,6 +1,6 @@
 # FelixAI – Complete Codebase Map
 
-> **Verification Status:** 100% source-verified. Baseline `00f59d3` (v0.5.3), synced through FelixAI M3 (`core/dxf.py`, `core/library.py`, `core/drawing_layout.py`, and M2/M3 bug fixes).
+> **Verification Status:** 100% source-verified. Baseline `00f59d3` (v0.5.3), synced through FelixAI M4 (AESI PDM `C:\AESI` & US/ANSI Inch standards: `core/standards.py`, ANSI A–E drawings, AESI Materials & 3-level Weldment Profiles, ANSI Inch Hole Wizard).
 
 ---
 
@@ -69,8 +69,9 @@
 | `runner.py` | 227 | Central 12-step call pipeline, `Context`/`GuardedContext`, fuzzy input error hints | `Context`, `GuardedContext`, `run()`, `_run_call()`, `_check_needs()`, `_gone()` |
 | `selecting.py` | 190 | SHA-1 geometry stamps (`_listed`), stale ID validation, `tolerance_m` validation, face selection & row formatters | `stamp_of()`, `geometry_stamp()`, `remember_listing()`, `check_ids()`, `tolerance_m()`, `edge_row()`, `face_row()`, `check_edge_filters()`, `edge_passes()`, `pick_faces()` |
 | `selfcheck.py` | 69 | Startup & per-SW-PID compatibility warnings (`TESTED_MAJOR = 34`, `"english"`) | `startup()`, `solidworks()` |
-| `settings.py` | 104 | `settings.json` loader over 19 `DEFAULTS`, writable home folder fallback | `DEFAULTS`, `home()`, `user_file()`, `load()`, `set_override()` |
-| `sketch.py` | 1,202 | Sketch state engine: persistent drawing-order IDs (`_order`), `AddToDB`, silent dimensions, deferred `DrawnN` sizing, `claim_drawn`, `give_way`/`restore_drawn` conflict resolution, `free_entities`, `sizes_missing`, `auto_define`, `require_defined`, `tie_to_origin` | `active_sketch()`, `check_input()`, `exact_input()`, `silent_dimensions()`, `segment_key()`, `segments()`, `new_entity_ids()`, `defined()`, `free_entities()`, `pend_size()`, `apply_sizes()`, `claim_drawn()`, `give_way()`, `restore_drawn()`, `auto_define()`, `define_before_closing()`, `require_defined()`, `define_and_report()`, `tie_to_origin()`, `add_horizontal_vertical()` |
+| `settings.py` | 109 | `settings.json` loader over `DEFAULTS` (AESI/US defaults: `inch`, `third`, `B`, `ansi_inch`, `C:\AESI`), writable home folder fallback | `DEFAULTS`, `home()`, `user_file()`, `load()`, `set_override()` |
+| `sketch.py` | 1,211 | Sketch state engine: persistent drawing-order IDs (`_order`), `AddToDB`, silent dimensions, deferred `DrawnN` sizing, `claim_drawn`, `give_way`/`restore_drawn` conflict resolution, `free_entities`, `sizes_missing`, `auto_define`, `require_defined`, `tie_to_origin` | `active_sketch()`, `check_input()`, `exact_input()`, `silent_dimensions()`, `segment_key()`, `segments()`, `new_entity_ids()`, `defined()`, `free_entities()`, `pend_size()`, `apply_sizes()`, `claim_drawn()`, `give_way()`, `restore_drawn()`, `auto_define()`, `define_before_closing()`, `require_defined()`, `define_and_report()`, `tie_to_origin()`, `add_horizontal_vertical()` |
+| `standards.py` | 254 | AESI PDM vault (`C:\AESI`) & SOLIDWORKS File Locations (`swconst.tlb`) resolver for US/ANSI templates, sheet formats, BOM/table templates, material DBs, weldment profiles & stamps | `FILE_LOCATION_PREFS`, `profile()`, `is_us()`, `standards_root()`, `default_projection()`, `default_sheet_size()`, `default_hole_standard()`, `normalize_sheet_size()`, `search_dirs()`, `find_template()`, `find_sheet_format()`, `find_table_template()`, `find_stamp()`, `material_databases()`, `weldment_profile_roots()`, `summary()` |
 | `uiguard.py` | 64 | Reference-counted `app.CommandInProgress` guard | `enter()`, `leave()`, `depth()`, `unwind()` |
 | `units.py` | 86 | Length unit parsing/conversion (`mm`, `cm`, `m`, `inch`, `ft`) & 500 m size guard | `TO_METRES`, `ALIASES`, `parse()`, `check()`, `to_m()`, `from_m()`, `check_size()`, `size_m()`, `default()`, `set_default()` |
 | `worker.py` | 159 | Single-thread STA `ThreadPoolExecutor`, timeout/dialog watchdog, job abandonment | `Worker`, `worker`, `WorkerError` |
