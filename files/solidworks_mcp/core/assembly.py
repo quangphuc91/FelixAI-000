@@ -246,40 +246,20 @@ def component_row(comp, unit) -> Dict:
 
 
 def mate_rows(asm) -> List[Dict]:
-    """name and type of every mate."""
+    """name and type of every mate (including mates sorted into folders)."""
     mates = []
-    try:
-        feat = value(asm, "FirstFeature")
-        while feat is not None and len(mates) < 2000:
-            if value(feat, "GetTypeName2") == "MateGroup":
-                sub = value(feat, "GetFirstSubFeature")
-                while sub is not None:
-                    mates.append({"name": sub.Name, "type": value(sub, "GetTypeName2")})
-                    sub = value(sub, "GetNextSubFeature")
-            feat = value(feat, "GetNextFeature")
-    except Exception as e:
-        logger.debug(f"Could not list mates: {e}")
+    for name, feat in mate_features(asm)[:2000]:
+        try:
+            kind = value(feat, "GetTypeName2")
+        except Exception:
+            kind = "Unknown"
+        mates.append({"name": name, "type": kind})
     return mates
 
 
 def mate_error_codes(asm) -> Dict[str, int]:
-    """Error code of every mate (0 = fine)."""
-    codes = {}
-    try:
-        feat = value(asm, "FirstFeature")
-        while feat is not None and len(codes) < 5000:
-            if value(feat, "GetTypeName2") == "MateGroup":
-                sub = value(feat, "GetFirstSubFeature")
-                while sub is not None:
-                    try:
-                        codes[sub.Name] = int(value(sub, "GetErrorCode"))
-                    except Exception:
-                        codes[sub.Name] = 0
-                    sub = value(sub, "GetNextSubFeature")
-            feat = value(feat, "GetNextFeature")
-    except Exception as e:
-        logger.debug(f"Could not read mate errors: {e}")
-    return codes
+    """Error code of every mate (0 = fine), including mates sorted into folders."""
+    return {name: mate_error(feat)[0] for name, feat in mate_features(asm)}
 
 
 def new_mate_errors(asm, before: Dict[str, int]) -> List[str]:

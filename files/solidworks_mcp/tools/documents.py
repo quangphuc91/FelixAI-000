@@ -154,7 +154,8 @@ def save_document(ctx, filepath=None, save_referenced=False, overwrite=False):
                 os.makedirs(folder, exist_ok=True)
             except OSError as e:
                 raise ToolError(f"Cannot create the folder {folder} ({e.strerror or e})", Err.SAVE)
-        method = sw.documents.sw_save_as(doc, path)
+        save_opts = _SILENT | _SAVE_REFERENCED if unsaved else _SILENT
+        method = sw.documents.sw_save_as(doc, path, options=save_opts)
         if method is None:
             raise ToolError(f"SolidWorks would not save {path} (SaveAs, Extension.SaveAs and Extension.SaveAs2 "
                             f"all refused)", Err.SAVE)

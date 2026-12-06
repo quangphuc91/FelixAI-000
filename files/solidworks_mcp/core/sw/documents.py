@@ -47,15 +47,26 @@ def sw_dependencies(doc) -> list:
         return []
 
 
-def sw_save_as(doc, path: str):
-    """Save under a new name; the extension decides the format. Returns the method that worked, or None."""
+def sw_save_as(doc, path: str, options: int = 1):
+    """Save under a new name; the extension decides the format. options defaults to 1 (swSaveAsOptions_Silent).
+    Returns the method that worked, or None."""
     def extension():
         errors = byref_int()
-        return doc.Extension.SaveAs(path, 0, 0, null_object(), errors, byref_int()) and errors.value == 0
+        return bool(doc.Extension.SaveAs(path, 0, options, null_object(), errors, byref_int())) and errors.value == 0
 
-    ways = (("SaveAs", lambda: doc.SaveAs(path)),
-            ("Extension.SaveAs", extension),
-            ("Extension.SaveAs2", lambda: doc.Extension.SaveAs2(path, 0, 0, None, "", False, byref_int(), byref_int())))
+    def extension2():
+        errors = byref_int()
+        return (bool(doc.Extension.SaveAs2(path, 0, options, null_object(), "", False, errors, byref_int()))
+                and errors.value == 0)
+
+    def legacy():
+        # IModelDoc2::SaveAs returns swFileSaveError_e (long): 0 = success, non-zero = error bitmask
+        code = doc.SaveAs(path)
+        return not isinstance(code, bool) and int(code) == 0
+
+    ways = (("Extension.SaveAs", extension),
+            ("Extension.SaveAs2", extension2),
+            ("SaveAs", legacy))
     for name, save in ways:
         try:
             if save():

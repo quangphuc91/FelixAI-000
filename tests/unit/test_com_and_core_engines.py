@@ -141,13 +141,9 @@ def test_dimensions_owner_resolves_assembly_component_dimension():
     assert dimensions.owner(app, asm, "D1@Sketch1@bracket-1.Part") is bracket
 
 
-# ---------------------------------------------------------------- core/sw/documents.py (P0 Bug Pin)
+# ---------------------------------------------------------------- core/sw/documents.py
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="M2 P0 bug: sw_save_as treats IModelDoc2::SaveAs return code 0 (success) as False and non-zero (error) as True",
-)
-def test_sw_save_as_does_not_report_success_when_doc_saveas_returns_nonzero_error():
+def test_sw_save_as_handles_errors_silent_options_and_legacy_zero_return():
     class FailingSaveAsDoc:
         def SaveAs(self, path):
             return 1  # swGenericSaveError (non-zero = FAILURE in SOLIDWORKS API!)
@@ -163,5 +159,25 @@ def test_sw_save_as_does_not_report_success_when_doc_saveas_returns_nonzero_erro
                 errors.value = 1
                 return False
 
-    # Must return None when every SaveAs variant fails!
     assert sw_documents.sw_save_as(FailingSaveAsDoc(), r"C:\work\out.SLDPRT") is None
+
+    # Extension.SaveAs preferred with silent options
+    seen_opts = []
+
+    class ModernSaveAsDoc:
+        class Extension:
+            @staticmethod
+            def SaveAs(path, version, options, export_data, errors, warnings):
+                seen_opts.append(options)
+                errors.value = 0
+                return True
+
+    assert sw_documents.sw_save_as(ModernSaveAsDoc(), r"C:\work\out.SLDPRT", options=5) == "Extension.SaveAs"
+    assert seen_opts == [5]
+
+    # Legacy fallback: SaveAs returning 0 == success
+    class LegacyZeroSaveAsDoc:
+        def SaveAs(self, path):
+            return 0
+
+    assert sw_documents.sw_save_as(LegacyZeroSaveAsDoc(), r"C:\work\out.SLDPRT") == "SaveAs"

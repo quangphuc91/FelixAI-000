@@ -19,17 +19,16 @@ from solidworks_mcp.tools import sketch_define
 from tests.conftest import FakeApp, FakeDoc, FakeFeature
 
 
-@pytest.mark.xfail(strict=True, reason="M2 P0 bug: core/assembly.py mate_rows skips mates nested inside FtrFolder and lists folders as mates")
-def test_assembly_mate_rows_recurses_into_mate_folders():
-    nested_mate = FakeFeature("Coincident1", "MateCoincident", error_code=0)
+def test_assembly_mate_rows_and_error_codes_recurse_into_mate_folders():
+    nested_mate = FakeFeature("Coincident1", "MateCoincident", error_code=12)
     folder = FakeFeature("BracketMates", "FtrFolder", subfeatures=[nested_mate])
     mate_group = FakeFeature("Mates", "MateGroup", subfeatures=[folder])
     asm = FakeDoc(title="Asm1.SLDASM", doc_type=2, features=[mate_group])
 
     rows = core_asm.mate_rows(asm)
     names = [r["name"] for r in rows]
-    assert "Coincident1" in names
-    assert "BracketMates" not in names
+    assert names == ["Coincident1"]
+    assert core_asm.mate_error_codes(asm) == {"Coincident1": 12}
 
 
 @pytest.mark.xfail(strict=True, reason="M2 P1 bug: tools/materials.py permanently caches [] when loaded before SW connects on non-default path")
