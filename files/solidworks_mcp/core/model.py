@@ -12,7 +12,7 @@ from typing import Dict, List, Optional
 import pythoncom
 import win32com.client
 
-from .com import doc_type, value
+from .com import doc_type, null_object, value
 from .results import Err, ToolError
 
 logger = logging.getLogger(__name__)
@@ -28,8 +28,7 @@ STANDARD_PLANES = ("Front Plane", "Top Plane", "Right Plane")
 NOT_A_SKETCH_USER = ("ProfileFeature", "3DProfileFeature", "RefPlane", "RefAxis", "RefPoint", "CoordSys")
 
 
-def _null():
-    return win32com.client.VARIANT(pythoncom.VT_DISPATCH, None)
+_null = null_object
 
 
 def solid_body_count(doc) -> int:

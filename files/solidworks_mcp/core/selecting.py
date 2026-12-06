@@ -9,7 +9,7 @@ import pythoncom
 import win32com.client
 
 from . import geometry, units
-from .com import value
+from .com import null_object, value
 from .results import Err, ToolError, ok
 
 AXES = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}
@@ -72,8 +72,7 @@ def check_ids(doc, kind: str) -> None:
                         f"now: call {tool} again, or select by points.", Err.SELECTION)
 
 
-def _null():
-    return win32com.client.VARIANT(pythoncom.VT_DISPATCH, None)
+_null = null_object
 
 
 def vec(v):

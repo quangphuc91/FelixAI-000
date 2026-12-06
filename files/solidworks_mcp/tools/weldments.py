@@ -5,39 +5,16 @@ import math
 import os
 import re
 
-from ..core.api import Err, geometry, model, ok, sketch as sk, sw, tool, ToolError, units, value
+from ..core.api import Err, geometry, library, model, ok, sketch as sk, sw, tool, ToolError, units, value
 
 logger = logging.getLogger(__name__)
 
 CORNERS = {"miter": 1, "butt1": 2, "butt2": 3, "none": 0}         # swSolidworksWeldmentEndCondOptions_e
 
 
-def _library_years(app=None) -> list:
-    """The SOLIDWORKS <year> data folders to look in: the running version's first (RevisionNumber 34.x = 2026), then
-    every other installed one, newest first. Older versions keep their libraries in their own year's folder."""
-    base = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "SOLIDWORKS")
-    try:
-        years = sorted((n[11:] for n in os.listdir(base) if n.startswith("SOLIDWORKS 20") and n[11:].isdigit()),
-                       reverse=True)
-    except OSError:
-        years = []
-    try:
-        running = str(1992 + int(str(value(app, "RevisionNumber")).split(".")[0])) if app is not None else None
-    except Exception:
-        running = None
-    if running in years:
-        years.remove(running)
-        years.insert(0, running)
-    return [os.path.join(base, f"SOLIDWORKS {y}") for y in years]
-
-
 def _profile_root(app=None):
     """The installed weldment profile folder, or None."""
-    for folder in _library_years(app):
-        folder = os.path.join(folder, "weldment profiles")
-        if os.path.isdir(folder):
-            return folder
-    return None
+    return library.find_library(app, "weldment profiles")
 
 
 def _choices(folder, ext=None) -> list:

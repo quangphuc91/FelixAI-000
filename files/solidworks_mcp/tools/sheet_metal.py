@@ -18,7 +18,7 @@ import shutil
 import tempfile
 
 from ..core.api import (
-    doc_path, doc_title, document, Err, geometry, model, ok, sketch as sk, sw, tool, ToolError, units, value)
+    doc_path, doc_title, document, dxf, Err, geometry, library, model, ok, sketch as sk, sw, tool, ToolError, units, value)
 
 logger = logging.getLogger(__name__)
 
@@ -284,138 +284,10 @@ def unflatten(ctx, unit=None):
     return _set_flat(ctx, False, unit)
 
 
-# DXF header $INSUNITS (code 70) -> the unit the file's coordinates are in
-_DXF_UNITS = {1: "inch", 2: "ft", 4: "mm", 5: "cm", 6: "m"}
-
-
-def _dxf_unit(path, fallback=None):
-    """The length unit a DXF file is written in, from its $INSUNITS header value (what a reader of the file
-    sees); `fallback` when the file does not say."""
-    try:
-        with open(path, encoding="latin-1") as f:
-            lines = [line.strip() for line in f.read().splitlines()]
-        at = lines.index("$INSUNITS")
-        return _DXF_UNITS.get(int(lines[at + 2]), fallback)
-    except (OSError, ValueError, IndexError):
-        return fallback
-
-
-BEND_LAYER = "BEND"
-
-
-def _dxf_lines(raw: list) -> list:
-    """[(index of the LINE's layer value line, rounded end points)] for the LINE entities of a DXF (raw: its lines,
-    code and value alternating)."""
-    pairs = [(raw[i].strip(), i + 1) for i in range(0, len(raw) - 1, 2)]
-    out, in_entities, current = [], False, None
-    for code, at in pairs:
-        val = raw[at].strip()
-        if code == "0":
-            if current and current[0] is not None:
-                out.append((current[0], tuple(sorted([(current[1].get("10"), current[1].get("20")),
-                                                      (current[1].get("11"), current[1].get("21"))]))))
-            current = [None, {}] if in_entities and val == "LINE" else None
-            if val == "ENDSEC":
-                in_entities = False
-        elif code == "2" and val == "ENTITIES":
-            in_entities = True
-        elif current is not None:
-            if code == "8":
-                current[0] = at
-            elif code in ("10", "20", "11", "21"):
-                current[1][code] = round(float(val), 6)
-    return out
-
-
-TEXT_ENTITIES = ("MTEXT", "TEXT")
-
-
-def _dxf_texts(raw: list) -> list:
-    """[index of the layer value line] of the text entities (the bend notes) in a DXF's ENTITIES section."""
-    out, in_entities, current = [], False, False
-    for i in range(0, len(raw) - 1, 2):
-        code, val = raw[i].strip(), raw[i + 1].strip()
-        if code == "0":
-            current = in_entities and val in TEXT_ENTITIES
-            if val == "ENDSEC":
-                in_entities = False
-        elif code == "2" and val == "ENTITIES":
-            in_entities = True
-        elif current and code == "8":
-            out.append(i + 1)
-    return out
-
-
-def _drop_texts(text: str) -> str:
-    """The DXF without its text entities (the bend notes), for when they cannot go on their own layer."""
-    raw = text.splitlines(keepends=True)
-    keep, in_entities, skipping = [], False, False
-    for i in range(0, len(raw) - 1, 2):
-        code, val = raw[i].strip(), raw[i + 1].strip()
-        if code == "0":
-            skipping = in_entities and val in TEXT_ENTITIES
-            if val == "ENDSEC":
-                in_entities = False
-        elif code == "2" and val == "ENTITIES":
-            in_entities = True
-        if not skipping:
-            keep += raw[i:i + 2]
-    return "".join(keep + raw[len(raw) - len(raw) % 2:])
-
-
-def _final_dxf(with_bends: str, without: str) -> tuple:
-    """The file to write from the two exports: the bend lines and bend notes on layer BEND; when they cannot be moved
-    there, the export without the bend lines and with no notes (a cutter must never get them on layer 0). Returns
-    (text, lines moved; -1 = left out, notes moved)."""
-    text, moved, notes = _bend_layer(with_bends, without)
-    if moved or notes:
-        return text, moved, notes
-    if len(_dxf_lines(with_bends.splitlines(keepends=True))) != len(_dxf_lines(without.splitlines(keepends=True))):
-        return _drop_texts(without), -1, 0
-    return _drop_texts(with_bends), 0, 0
-
-
-def _bend_layer(with_bends: str, without: str) -> tuple:
-    """Put the bend lines and bend notes of a flat-pattern DXF on their own layer: the LINEs of the export with bend
-    lines that the export without them lacks, and every text entity, go to layer BEND, which is added to the layer
-    table (a new handle from $HANDSEED). SolidWorks puts everything on layer 0, where a laser or water-jet program
-    would cut along the bends and the notes. Returns (the new text, how many lines moved, how many notes moved); the
-    text unchanged when there are none or the file is not as expected."""
-    raw = with_bends.splitlines(keepends=True)
-    plain = {ends for _at, ends in _dxf_lines(without.splitlines(keepends=True))}
-    lines = [at for at, ends in _dxf_lines(raw) if ends not in plain]
-    notes = _dxf_texts(raw)
-    bends = lines + notes
-    if not bends:
-        return with_bends, 0, 0
-    strip = [line.strip() for line in raw]
-    eol = raw[0][len(raw[0].rstrip("\r\n")):] or "\n"
-
-    def line(code, val):
-        return [f"{code:>3}{eol}", f"{val}{eol}"]
-    try:
-        seed_at = strip.index("$HANDSEED") + 2
-        handle = int(strip[seed_at], 16)
-        table = next(i for i in range(1, len(strip) - 1, 2) if strip[i - 1] == "0" and strip[i] == "TABLE"
-                     and strip[i + 1] == "2" and strip[i + 2] == "LAYER")
-        owner = strip[table + 4] if strip[table + 3] == "5" else "0"
-        count_at = next(i for i in range(table + 3, len(strip), 2) if strip[i] == "70") + 1
-        end = next(i for i in range(table + 1, len(strip) - 1, 2) if strip[i] == "0" and strip[i + 1] == "ENDTAB")
-        plot_style = next((strip[i + 1] for i in range(table + 1, end, 2) if strip[i] == "390"), None)
-        have_layer = any(strip[i] == "2" and strip[i + 1] == BEND_LAYER for i in range(table + 1, end, 2))
-    except (ValueError, StopIteration, IndexError):
-        return with_bends, 0, 0
-    for at in bends:
-        raw[at] = BEND_LAYER + eol
-    if have_layer:                                      # already in the table (a layer map, say): only the lines move
-        return "".join(raw), len(lines), len(notes)
-    record = (line(0, "LAYER") + line(5, f"{handle:X}") + line(330, owner) + line(100, "AcDbSymbolTableRecord")
-              + line(100, "AcDbLayerTableRecord") + line(2, BEND_LAYER) + line(70, 0) + line(62, 1)
-              + line(6, "Continuous") + line(370, -3) + (line(390, plot_style) if plot_style else []))
-    raw[end:end] = record                               # before the layer table's ENDTAB; earlier indexes stay
-    raw[count_at] = f"{int(strip[count_at]) + 1}{eol}"
-    raw[seed_at] = f"{handle + 1:X}{eol}"
-    return "".join(raw), len(lines), len(notes)
+# DXF helpers live in core/dxf.py (aliases preserved for internal callers/tests)
+BEND_LAYER = dxf.BEND_LAYER
+_dxf_unit = dxf.dxf_unit
+_final_dxf = dxf.final_dxf
 
 
 @tool(
@@ -703,32 +575,9 @@ def tab(ctx, sketch):
     return ok(f"{feat.Name} from {name}: {data['volume_added_mm3']} mm3 added", data)
 
 
-def _library_years(app=None) -> list:
-    """The SOLIDWORKS <year> data folders to look in: the running version's first (RevisionNumber 34.x = 2026), then
-    every other installed one, newest first (as weldments.py: tools share code only through core)."""
-    base = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "SOLIDWORKS")
-    try:
-        years = sorted((n[11:] for n in os.listdir(base) if n.startswith("SOLIDWORKS 20") and n[11:].isdigit()),
-                       reverse=True)
-    except OSError:
-        years = []
-    try:
-        running = str(1992 + int(str(value(app, "RevisionNumber")).split(".")[0])) if app is not None else None
-    except Exception:
-        running = None
-    if running in years:
-        years.remove(running)
-        years.insert(0, running)
-    return [os.path.join(base, f"SOLIDWORKS {y}") for y in years]
-
-
 def _forming_root(app=None):
     """The installed forming tools folder, or None."""
-    for folder in _library_years(app):
-        folder = os.path.join(folder, "design library", "forming tools")
-        if os.path.isdir(folder):
-            return folder
-    return None
+    return library.find_library(app, "design library", "forming tools")
 
 
 def _forming_tools(root) -> dict:
