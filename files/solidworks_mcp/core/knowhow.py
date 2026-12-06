@@ -15,6 +15,13 @@ logger = logging.getLogger(__name__)
 
 PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "know_how.md")
 SUMMARY = "In short"
+_cache: Dict[str, object] = {"key": None, "topics": None}
+
+
+def clear_cache() -> None:
+    """Drop the cached parsed know-how topics."""
+    _cache["key"] = None
+    _cache["topics"] = None
 
 
 def enabled() -> bool:
@@ -35,7 +42,14 @@ def _slug(title: str) -> str:
 
 
 def topics() -> List[Dict]:
-    """Every section, and inside Recipes every recipe: {key, title, text}, in file order."""
+    """Every section, and inside Recipes every recipe: {key, title, text}, in file order (cached by file mtime)."""
+    try:
+        st = os.stat(PATH)
+        key = (PATH, st.st_mtime_ns, st.st_size)
+    except OSError:
+        key = None
+    if key is not None and _cache["key"] == key and _cache["topics"] is not None:
+        return [dict(row) for row in _cache["topics"]]
     out = []
     for part in re.split(r"^## ", _text(), flags=re.M)[1:]:
         title, _, body = part.partition("\n")
@@ -45,7 +59,9 @@ def topics() -> List[Dict]:
             for m in re.finditer(r"^\*\*([A-Z])\. ([^*]+?)\*\*.*?(?=^\*\*[A-Z]\. |\Z)", body, re.S | re.M):
                 out.append({"key": m.group(1).lower(), "title": f"{m.group(1)}. {m.group(2).strip()}",
                             "text": m.group(0).strip()})
-    return out
+    _cache["key"] = key
+    _cache["topics"] = out
+    return [dict(row) for row in out]
 
 
 def summary() -> str:

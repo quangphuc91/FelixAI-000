@@ -482,27 +482,84 @@ def free_spot(size: Tuple[float, float], others, sheet_w: float, sheet_h: float,
     of every box in `others` ((name, box) pairs) and `keep_free` (plain boxes). along "x" keeps near's x (a view
     aligned above or below its parent), "y" keeps near's y (beside it). None when nothing fits."""
     w, h = size
-    blocked = [o for _, o in others] + list(keep_free)
+    hw, hh = w / 2.0 + gap, h / 2.0 + gap
+    obs = [(o[0] - hw, o[1] - hh, o[2] + hw, o[3] + hh) for _, o in others] + [
+        (o[0] - hw, o[1] - hh, o[2] + hw, o[3] + hh) for o in keep_free
+    ]
     lo_x, hi_x = margin + w / 2.0, sheet_w - margin - w / 2.0
     lo_y, hi_y = margin + h / 2.0, sheet_h - margin - h / 2.0
     if lo_x > hi_x or lo_y > hi_y:
         return None
 
-    def axis(lo, hi, fixed):
+    nx, ny = near
+
+    def is_free(x: float, y: float) -> bool:
+        for ox0, oy0, ox1, oy1 in obs:
+            if ox0 < x < ox1 and oy0 < y < oy1:
+                return False
+        return True
+
+    def axis(lo: float, hi: float, fixed, s: float) -> List[float]:
         if fixed is not None:
             return [fixed] if lo - 1e-9 <= fixed <= hi + 1e-9 else []
-        count = int((hi - lo) / step)
-        return [lo + i * step for i in range(count + 1)] + [hi]
+        count = int((hi - lo) / s)
+        return [lo + i * s for i in range(count + 1)] + [hi]
+
+    def scan(xs: List[float], ys: List[float], best=None):
+        for x in xs:
+            for y in ys:
+                if not is_free(x, y):
+                    continue
+                d = math.hypot(x - nx, y - ny)
+                if best is None or d < best[0]:
+                    best = (d, (x, y))
+        return best
+
+    # 1D aligned search or small sheet: scan fine grid directly
+    est_nx = 1 if along == "x" else int((hi_x - lo_x) / step) + 2
+    est_ny = 1 if along == "y" else int((hi_y - lo_y) / step) + 2
+    if along is not None or est_nx * est_ny <= 2500:
+        best = scan(axis(lo_x, hi_x, nx if along == "x" else None, step),
+                    axis(lo_y, hi_y, ny if along == "y" else None, step))
+        return best[1] if best else None
+
+    # 2D large sheet: fast O(1) check at clamped `near`, then 2-stage coarse -> fine refinement
+    cx0, cy0 = min(max(nx, lo_x), hi_x), min(max(ny, lo_y), hi_y)
+    if is_free(cx0, cy0):
+        return (cx0, cy0)
+
+    coarse = step * 8.0
+    coarse_hits = []
+    best_coarse_d = None
+    for x in axis(lo_x, hi_x, None, coarse):
+        for y in axis(lo_y, hi_y, None, coarse):
+            if not is_free(x, y):
+                continue
+            d = math.hypot(x - nx, y - ny)
+            coarse_hits.append((d, x, y))
+            if best_coarse_d is None or d < best_coarse_d:
+                best_coarse_d = d
+
+    if not coarse_hits:
+        # Rare tightly-packed sheet where a narrow slot lies between coarse samples: exact fallback
+        best = scan(axis(lo_x, hi_x, None, step), axis(lo_y, hi_y, None, step))
+        return best[1] if best else None
 
     best = None
-    for x in axis(lo_x, hi_x, near[0] if along == "x" else None):
-        for y in axis(lo_y, hi_y, near[1] if along == "y" else None):
-            box = (x - w / 2.0 - gap, y - h / 2.0 - gap, x + w / 2.0 + gap, y + h / 2.0 + gap)
-            if any(box[0] < o[2] and o[0] < box[2] and box[1] < o[3] and o[1] < box[3] for o in blocked):
-                continue
-            d = math.hypot(x - near[0], y - near[1])
-            if best is None or d < best[0]:
-                best = (d, (x, y))
+    cutoff = best_coarse_d + coarse * 1.5
+    for d, cx, cy in coarse_hits:
+        if d > cutoff:
+            continue
+        best = scan(
+            axis(max(lo_x, cx - coarse), min(hi_x, cx + coarse), None, step),
+            axis(max(lo_y, cy - coarse), min(hi_y, cy + coarse), None, step),
+            best,
+        )
+    # Also check exact boundary-snapped candidates along obstacles for narrow corridors closer than coarse
+    eps = 1e-7
+    cand_x = [cx0] + [v for ox0, _, ox1, _ in obs for v in (ox0 - eps, ox1 + eps) if lo_x <= v <= hi_x]
+    cand_y = [cy0] + [v for _, oy0, _, oy1 in obs for v in (oy0 - eps, oy1 + eps) if lo_y <= v <= hi_y]
+    best = scan(cand_x, cand_y, best)
     return best[1] if best else None
 
 

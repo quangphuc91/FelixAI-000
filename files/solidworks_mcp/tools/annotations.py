@@ -85,11 +85,11 @@ def add_drawing_dimension(ctx, view, first, second=None, direction=None, x_sheet
             default = (mid[0], outline[3] + 0.008 + 0.008 * step) if wide else (outline[2] + 0.010 + 0.010 * step, mid[1])
             place = dwg.sheet_place(drawing, ask.get("x_sheet"), ask.get("y_sheet"), default)
             results.append(_add_one(ctx, drawing, target, entities, chosen, mode, place, added, n, len(plans)))
+        sw.drawing.sw_finish(drawing)
     except ToolError:
         for obj in reversed(added):                        # take back what this call added before the refusal
             sw.drawing.sw_delete_dimension(drawing, obj)
-        if added:
-            sw.drawing.sw_finish(drawing)
+        sw.drawing.sw_finish(drawing)
         raise
     rows = dwg.dimension_rows(target)
     first_row, between, equal = results[0]
@@ -177,7 +177,7 @@ def _add_one(ctx, drawing, target, entities, chosen, mode, place, added, n, tota
     for d in before:
         d["_ids"] = set(dwg.attached_ids(ctx.app, d["_obj"], entities))
     display = sw.drawing.sw_dimension(drawing, target, [row["_obj"] for row in chosen], mode, place[0], place[1])
-    sw.drawing.sw_finish(drawing)
+    sw.common.sw_clear_selection(drawing)
     if display is None:
         raise ToolError(f"{where}SolidWorks could not put a dimension between these two. Parallel lines, points and "
                         f"circles can be dimensioned; two crossing lines give an angle." +
@@ -193,7 +193,6 @@ def _add_one(ctx, drawing, target, entities, chosen, mode, place, added, n, tota
     twin = [_dim_label(d, before) for d in before if same_size(d) and d["_ids"] == set(between)]
     if twin and new:                                       # the same dimension again: take it back out
         sw.drawing.sw_delete_dimension(drawing, row["_obj"])
-        sw.drawing.sw_finish(drawing)
         raise ToolError(f"{where}{' and '.join(between)} already have this dimension: {twin[0]} = {row.get('value')} "
                         f"{row.get('unit', '')} on {target.Name}. Nothing was added (move it with arrange_dimensions, "
                         f"or delete it with delete_drawing_dimension first).", Err.INPUT, {"existing": twin[0]})
@@ -459,11 +458,12 @@ def _centerlines_all_views(drawing):
     found = dwg.views(drawing)
     if not found:
         raise ToolError("The drawing has no views.", Err.INPUT)
-    rows = []
+    before_counts = [sw.drawing.sw_centerline_count(target) for target in found]
     for target in found:
-        before = sw.drawing.sw_centerline_count(target)
         sw.drawing.sw_auto_centerlines(drawing, target)
-        sw.drawing.sw_finish(drawing)
+    sw.drawing.sw_finish(drawing)
+    rows = []
+    for target, before in zip(found, before_counts):
         after = sw.drawing.sw_centerline_count(target)
         rows.append({"view": str(target.Name), "added": after - before, "centerlines": after})
     data = {"views": rows, "added": sum(r["added"] for r in rows), "centerlines": sum(r["centerlines"] for r in rows)}

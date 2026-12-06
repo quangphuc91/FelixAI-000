@@ -257,6 +257,7 @@ def test_add_one_tracks_new_dimension_with_colliding_short_name(monkeypatch):
 
     monkeypatch.setattr(dwg, "attached_ids", lambda app, obj, ents: ["E1"] if obj is d1_a else ["E2"])
     monkeypatch.setattr(annotations.sw.drawing, "sw_dimension", fake_dim)
+    monkeypatch.setattr(annotations.sw.common, "sw_clear_selection", lambda d: None)
     monkeypatch.setattr(annotations.sw.drawing, "sw_finish", lambda d: None)
 
     ctx = SimpleNamespace(doc=object(), app=_FakeAppIsSame())
