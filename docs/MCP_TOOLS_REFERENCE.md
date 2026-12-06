@@ -41,7 +41,7 @@ Groups can be toggled via `%APPDATA%\solidworks-mcp\settings.json` (`"groups": {
 | `list_open_documents` | `documents` | `none` | — | — | — |
 | `set_custom_properties` | `documents` | `any` | — | *(min 1 of properties/delete)* | `properties` (dict str→str\|num), `delete` (list[str]), `configuration` |
 | `list_custom_properties` | `documents` | `any` | — | — | `configuration` |
-| `set_units` | `units` | `none` | — | `unit` (`mm\|inch\|m\|cm`)* | — |
+| `set_units` | `units` | `none` | — | `unit` (`mm\|inch\|m\|cm\|ft`) | — |
 | `capture_view` | `views` | `any` | `writes=(output_path)` | — | `view` (10 views, def `"current"`), `direction` (`{x,y,z}`), `up` (`{x,y,z}`), `zoom_to_fit` (True), `max_size` (1280), `width`, `height`, `output_path`, `hide_annotations` (False), `white_background` (False), `section` (`{plane,offset?,reverse?}`), `unit`, `return_image` (True), `region` (`{x,y,width,height}`), `zoom` |
 | `list_faces` | `selection` | `part` | — | — | `unit`, `compact` (bool=True) |
 | `list_edges` | `selection` | `part` | — | — | `unit`, `edge_type` (`line\|circle\|arc\|other`), `parallel_to` (`x\|y\|z`), `compact` (bool=True) |
@@ -98,7 +98,7 @@ Groups can be toggled via `%APPDATA%\solidworks-mcp\settings.json` (`"groups": {
 | `circular_pattern` | `patterns` | `part` | CS | `count` (≥2) | `features`, `axis` (`x\|y\|z`), `axis_point` (`{x,y,z}`), `angle_between`, `flip` (False), `unit` |
 | `mirror_feature` | `patterns` | `part` | CS | `plane` (`Front\|Top\|Right\|<name>\|face`) | `features`, `face_x`, `face_y`, `face_z`, `unit` |
 | `hole_wizard` | `holes` | `part` | CS | `size` (ISO drill or `M...`) | `hole_type` (`simple\|counterbore\|countersink\|tapped`, def `simple`), `x`, `y`, `z`, `points` (`[{x,y,z}]`), `dimension_from` (1–2 edge pts), `depth`, `unit` |
-| `extrude_surface` | `surfaces` | `part` | CS | — *(bug: `depth` mandatory at runtime)* | `depth`, `end_condition` (`blind\|mid_plane`, def `blind`), `flip` (False), `unit` |
+| `extrude_surface` | `surfaces` | `part` | CS | `depth` | `end_condition` (`blind\|mid_plane`, def `blind`), `flip` (False), `unit` |
 | `list_features` | `editing` | `any` | — | — | — |
 | `list_dimensions` | `editing` | `any` | — | — | `feature`, `unit` |
 | `set_dimension` | `editing` | `any` | CS | `name` (must include `@`), `value` | `unit`, `configurations` |
@@ -120,7 +120,7 @@ Groups can be toggled via `%APPDATA%\solidworks-mcp\settings.json` (`"groups": {
 | Tool | CS / Writes | Required Params | Optional Params (Exact Names & Enums) |
 | :--- | :--- | :--- | :--- |
 | `sheet_metal_base_flange` | CS | `thickness` | `bend_radius`, `k_factor` (0.5), `depth` (req if open sketch), `sketch`, `flip` (False), `unit` |
-| `convert_to_sheet_metal` | CS | `fixed_face` *(runtime also requires `thickness`, `bend_edges`)* | `method` (`convert`), `bend_edges` (`[{x,y,z}]`), `thickness`, `bend_radius`, `k_factor` (0.5), `flip` (False), `unit` |
+| `convert_to_sheet_metal` | CS | `fixed_face`, `bend_edges`, `thickness` | `method` (`convert`), `bend_radius`, `k_factor` (0.5), `flip` (False), `unit` |
 | `edge_flange` | CS | `edge` (`{x,y,z}`), `length` | `angle` (90, 1..179), `position` (`inside\|outside\|bend_outside`, def `inside`), `radius`, `unit` |
 | `miter_flange` | CS | `sketch` | `edges` (`[{x,y,z}]`), `radius`, `gap` (0.1 mm), `unit` |
 | `tab` | CS | `sketch` | — |
