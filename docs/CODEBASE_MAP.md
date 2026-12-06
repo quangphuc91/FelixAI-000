@@ -1,6 +1,6 @@
 # FelixAI – Complete Codebase Map
 
-> **Verification Status:** 100% source-verified. Every file path, exact line count, exported symbol, and wrapped COM method below was verified directly from source code at baseline `00f59d3` (v0.5.3).
+> **Verification Status:** 100% source-verified. Baseline `00f59d3` (v0.5.3), synced through FelixAI M3 (`core/dxf.py`, `core/library.py`, `core/drawing_layout.py`, and M2/M3 bug fixes).
 
 ---
 
@@ -10,11 +10,11 @@
 | :--- | :---: | :---: | :--- |
 | Root & `.github/` | 6 | 145 | `README.md` (65), `LICENSE` (21), `glama.json` (4), `Install SolidWorks MCP.cmd` (6), `.github/ISSUE_TEMPLATE/*` (45), `files/.python-version` (1) |
 | `files/` scripts & config | 5 | 701 | `setup.ps1` (642), `pyproject.toml` (29), `TESTING.md` (25), `Uninstall SolidWorks MCP.cmd` (5), `uv.lock` (frozen lockfile) |
-| `files/solidworks_mcp/` (top-level) | 7 `.py` + 1 `.md` | 982 `.py` + 250 `.md` | Entrypoints, MCP server, client registration, diagnostics, AI know-how |
-| `files/solidworks_mcp/core/` | 34 `.py` | 7,427 | Execution frame, concurrency, safety, COM helpers, CAD domain engines |
-| `files/solidworks_mcp/core/sw/` | 23 `.py` | 2,110 | Low-level mutating SOLIDWORKS COM adapters by domain |
-| `files/solidworks_mcp/tools/` | 28 `.py` | 10,841 | 121 MCP `@tool` definitions across 27 functional modules |
-| **Total Python Code** | **92 `.py`** | **21,360** | Complete server implementation |
+| `files/solidworks_mcp/` (top-level) | 7 `.py` + 1 `.md` | 995 `.py` + 250 `.md` | Entrypoints, MCP server, client registration, diagnostics, AI know-how |
+| `files/solidworks_mcp/core/` | 37 `.py` | 7,920 | Execution frame, concurrency, safety, COM helpers, CAD domain engines, pure layout/DXF/library helpers |
+| `files/solidworks_mcp/core/sw/` | 23 `.py` | 2,121 | Low-level mutating SOLIDWORKS COM adapters by domain |
+| `files/solidworks_mcp/tools/` | 28 `.py` | 10,604 | 121 MCP `@tool` definitions across 27 functional modules |
+| **Total Python Code** | **95 `.py`** | **21,640** | Complete server implementation |
 
 ---
 
@@ -39,32 +39,35 @@
 | :--- | ---: | :--- | :--- |
 | `__init__.py` | 1 | Package docstring | — |
 | `api.py` | 41 | Public facade contract (`API_VERSION = 1`) for all `tools/` | Re-exports `tool`, `ok`, `ToolError`, `Err`, `Context`, `registered_tools`, `load_errors`, all domain modules, `sw`, COM helpers |
-| `assembly.py` | 852 | Assembly component hierarchy, 3D transforms, faces/edges/vertices/sketches in assembly coords, reference resolution/selection, mate tree, interference detection | `components()`, `all_components()`, `find_component()`, `top_level_component()`, `component_row()`, `face_info()`, `edge_info()`, `vertex_info()`, `sketch_point_rows()`, `sketch_segment_rows()`, `resolve_reference()`, `select_reference()`, `positions()`, `moved_since()`, `mate_features()`, `mate_rows()`, `mate_error_codes()`, `mate_problems()`, `delete_mate()`, `interferences()` |
+| `assembly.py` | 832 | Assembly component hierarchy, 3D transforms, faces/edges/vertices/sketches in assembly coords, reference resolution/selection, mate tree (recursive `FtrFolder`), interference detection | `components()`, `all_components()`, `find_component()`, `top_level_component()`, `component_row()`, `face_info()`, `edge_info()`, `vertex_info()`, `sketch_point_rows()`, `sketch_segment_rows()`, `resolve_reference()`, `select_reference()`, `positions()`, `moved_since()`, `mate_features()`, `mate_rows()`, `mate_error_codes()`, `mate_problems()`, `delete_mate()`, `interferences()` |
 | `autosave.py` | 236 | Interval-based in-place auto-save & `_vN` versioning for server-created `.sldprt` files | `after()`, `saving()`, `user_files_allowed()`, `version_path()`, `forget()`, `PARTS` |
-| `backup.py` | 461 | Copy-first protection for user originals (`~/FullyDefined backups/`) before edits/saves/replaces | `before()`, `after()`, `folder()`, `changes()`, `active_this_call()`, `may_save()`, `saved_by_server()`, `READ_ONLY`, `SAVING_TOOLS`, `FOLDER_NAME` |
+| `backup.py` | 462 | Copy-first protection for user originals (`~/FelixAI backups/`) before edits/saves/replaces | `before()`, `after()`, `folder()`, `changes()`, `active_this_call()`, `may_save()`, `saved_by_server()`, `READ_ONLY`, `SAVING_TOOLS`, `FOLDER_NAME` |
 | `capture.py` | 390 | Viewport capture, custom camera direction, section views, cropping/zoom, white background, view state restore | `capture()`, `view_state()`, `restore_view()`, `_set_direction()`, `_native_size()`, `VIEW_NAMES`, `STANDARD_VIEWS` |
 | `com.py` | 154 | Late-bound COM helpers, error classification, per-call cache lifecycle | `value()`, `byref_int()`, `null_object()`, `call_token()`, `at_call_end()`, `end_call()`, `GONE`, `BUSY`, `gone_code()`, `busy_code()`, `doc_type()`, `doc_title()`, `doc_path()`, `same_path()`, `open_documents()`, `plane_feature_name()` |
 | `connection.py` | 177 | Singleton `SldWorks.Application` lifecycle, version gating (`MIN_MAJOR = 30`), post-error health probe | `Connection`, `connection`, `connect()`, `alive()`, `after_error()`, `gone()`, `check_version()`, `year_of()`, `major_of()` |
 | `dialogs.py` | 114 | Win32 `EnumWindows` modal dialog detector (ignores progress windows) | `find_dialogs()`, `describe()`, `_texts()`, `_is_progress()` |
 | `dimensions.py` | 342 | Multi-configuration dimension write/read/restore safety plans & weldment derived-config awareness | `Where`, `ACTIVE`, `EVERY`, `owner()`, `where()`, `set_value()`, `values()`, `restore()`, `value_in()`, `configuration_names()`, `active_name()` |
 | `document.py` | 98 | Default template lookup, template metadata, scoped doc length-unit switching, silent save/open | `template()`, `template_info()`, `length_unit_during()`, `save_in_place()`, `load()`, `TEMPLATE_PREFS`, `OPEN_TYPES`, `UNIT_SYSTEMS`, `LENGTH_UNITS`, `STANDARDS` |
-| `drawing.py` | 661 | Drawing sheets, views, Model↔View↔Sheet↔Sketch transforms, visible entity/point indexing, dimensions, dangling checks, free-space layout, BOM/title tables, balloons | `SHEETS`, `SCALES`, `VIEW_TYPES`, `DIM_KINDS`, `TITLE_ROWS`, `sheet_names()`, `sheet_size()`, `to_view()`, `view_to_sheet()`, `view_to_sketch()`, `view_entities()`, `dimension_rows()`, `dangling_dimensions()`, `free_spot()`, `tables()`, `title_table()`, `table_box()`, `balloons()` |
+| `drawing.py` | 796 | Drawing sheets, views, Model↔View↔Sheet↔Sketch transforms, visible entity/point indexing, dimensions (`full_name`), dangling checks, 2-stage coarse→fine `free_spot`, active-sheet `sheet_tables`, title tables, balloons, `to_mm` | `SHEETS`, `SCALES`, `VIEW_TYPES`, `DIM_KINDS`, `TITLE_ROWS`, `to_mm()`, `sheet_names()`, `sheet_size()`, `to_view()`, `view_to_sheet()`, `view_to_sketch()`, `view_entities()`, `dimension_rows()`, `dangling_dimensions()`, `free_spot()`, `tables()`, `sheet_tables()`, `title_table()`, `table_box()`, `balloons()` |
+| `drawing_layout.py` | 150 | Pure orthographic drawing layout math & shared title-block geometry constants (no COM) | `STANDARD_VIEWS`, `ISO_AXES`, `END_VIEWS`, `TITLE_BLOCK_MARGIN_M`, `TITLE_BLOCK_COL_WIDTHS_M`, `TITLE_CORNER`, `axis_vector()`, `cross()`, `main_view_plan()`, `slots()`, `corner_holds_a_view()`, `grid()`, `packed_places()`, `fits_spread()` |
+| `dxf.py` | 135 | Pure-Python DXF parser & flat-pattern `BEND` layer rewriter (`$INSUNITS`, `$HANDSEED`, `AcDbLayerTableRecord`) | `BEND_LAYER`, `TEXT_ENTITIES`, `DXF_UNITS`, `dxf_unit()`, `dxf_lines()`, `dxf_texts()`, `drop_texts()`, `bend_layer()`, `final_dxf()` |
 | `files.py` | 41 | Protected folder (`protected_paths`) write guard | `protected_root()`, `check_writable()`, `_norm()` |
 | `geometry.py` | 283 | View-independent 3D body/face/edge queries, closest-point picking, Rodrigues arc midpoint, face/edge geometry extraction | `FACE_POINT_TOLERANCE_M`, `PICK_TOLERANCE_M`, `faces_at_point()`, `edge_at()`, `nearest_edges()`, `parallel_to_plane()`, `solid_bodies()`, `all_faces()`, `all_edges()`, `face_at_point()`, `edge_geometry()`, `face_geometry()`, `rotate()` |
 | `groups.py` | 60 | Tool group switchboard & dynamic group registration (`guide`) | `GROUPS`, `ALWAYS_ON`, `OFF_BY_DEFAULT`, `add_group()`, `is_on()`, `refusal()`, `reports()` |
 | `headless.py` | 72 | Non-Windows stand-in modules for 11 Win32/pywin32 packages | `NAMES`, `NotOnWindows`, `_StandIn`, `install()`, `active()`, `refusal()` |
 | `images.py` | 76 | Pure-stdlib 24/32-bit BMP parser & RGB PNG encoder with crop/pad | `bmp_size()`, `bmp_to_png()` |
 | `install.py` | 113 | SOLIDWORKS executable & template discovery via Registry and common paths | `find_exe()`, `exe_version()`, `find_template()`, `info()`, `TEMPLATE_FILES` |
-| `knowhow.py` | 87 | Markdown parser & topic matcher for `know_how.md` | `enabled()`, `topics()`, `summary()`, `matches()`, `find()` |
+| `knowhow.py` | 103 | Markdown parser & topic matcher for `know_how.md` with mtime-keyed cache | `clear_cache()`, `enabled()`, `topics()`, `summary()`, `matches()`, `find()` |
+| `library.py` | 35 | Shared SOLIDWORKS ProgramData library discovery (forming tools, weldment profiles) | `library_years()`, `find_library()` |
 | `loading.py` | 36 | Isolated dynamic module loader with partial-registration rollback | `load_modules()` |
 | `lock.py` | 79 | Process-wide Windows Named Mutex (`Local\solidworks-mcp-call`) + temp note | `CallLock`, `locked()`, `NAME`, `NOTE` |
 | `log.py` | 92 | Per-PID `SafeRotatingFileHandler` + 7-day log pruning | `SafeRotatingFileHandler`, `file_for()`, `log_path()`, `prune()`, `setup()` |
-| `model.py` | 341 | Solid body count, volume, tree walking (skipping localized standard planes), rebuild errors, dead-feature deletion, sketch-usage checks | `solid_body_count()`, `volume_mm3()`, `tree_features()`, `last_feature_name()`, `feature_error()`, `rebuild_errors()`, `new_rebuild_errors()`, `rebuild()`, `delete_feature()`, `feature_problem()`, `remove_new_features()`, `close_and_select_sketch()`, `refuse_used_sketches()` |
+| `model.py` | 355 | Solid body count, volume, tree walking (skipping localized standard planes), rebuild errors, dead-feature deletion, active-sketch guards, sketch-usage checks | `solid_body_count()`, `volume_mm3()`, `tree_features()`, `last_feature_name()`, `feature_error()`, `rebuild_errors()`, `new_rebuild_errors()`, `rebuild()`, `delete_feature()`, `feature_problem()`, `remove_new_features()`, `has_active_sketch()`, `require_closed_sketch()`, `close_and_select_sketch()`, `refuse_used_sketches()` |
 | `planes.py` | 314 | Localized standard plane & origin resolver via `OriginProfileFeature` + `IRefPlane.Transform` normal extraction (LRU 64) | `word_of()`, `typed()`, `_normal_axis()`, `_walk()`, `fallback_name()`, `fallback_origin_point()`, `select()`, `select_origin()`, `feature()` |
 | `registry.py` | 90 | `@tool` decorator, `ToolDef` dataclass, strict schema/signature validation | `NEEDS`, `ToolDef`, `TOOLS`, `LOAD_ERRORS`, `load_errors()`, `tool()` |
 | `results.py` | 125 | `Err` codes, `Result`, `ToolError`, `ok()`, compact JSON, whole-record list pruning | `SUPPORT_LINE`, `Err`, `Result`, `ToolError`, `ok()`, `shorten_records()`, `cap_text()` |
 | `runner.py` | 227 | Central 12-step call pipeline, `Context`/`GuardedContext`, fuzzy input error hints | `Context`, `GuardedContext`, `run()`, `_run_call()`, `_check_needs()`, `_gone()` |
-| `selecting.py` | 181 | SHA-1 geometry stamps (`_listed`), stale ID validation, face selection & row formatters | `stamp_of()`, `geometry_stamp()`, `remember_listing()`, `check_ids()`, `edge_row()`, `face_row()`, `check_edge_filters()`, `edge_passes()`, `pick_faces()` |
+| `selecting.py` | 190 | SHA-1 geometry stamps (`_listed`), stale ID validation, `tolerance_m` validation, face selection & row formatters | `stamp_of()`, `geometry_stamp()`, `remember_listing()`, `check_ids()`, `tolerance_m()`, `edge_row()`, `face_row()`, `check_edge_filters()`, `edge_passes()`, `pick_faces()` |
 | `selfcheck.py` | 69 | Startup & per-SW-PID compatibility warnings (`TESTED_MAJOR = 34`, `"english"`) | `startup()`, `solidworks()` |
 | `settings.py` | 104 | `settings.json` loader over 19 `DEFAULTS`, writable home folder fallback | `DEFAULTS`, `home()`, `user_file()`, `load()`, `set_override()` |
 | `sketch.py` | 1,202 | Sketch state engine: persistent drawing-order IDs (`_order`), `AddToDB`, silent dimensions, deferred `DrawnN` sizing, `claim_drawn`, `give_way`/`restore_drawn` conflict resolution, `free_entities`, `sizes_missing`, `auto_define`, `require_defined`, `tie_to_origin` | `active_sketch()`, `check_input()`, `exact_input()`, `silent_dimensions()`, `segment_key()`, `segments()`, `new_entity_ids()`, `defined()`, `free_entities()`, `pend_size()`, `apply_sizes()`, `claim_drawn()`, `give_way()`, `restore_drawn()`, `auto_define()`, `define_before_closing()`, `require_defined()`, `define_and_report()`, `tie_to_origin()`, `add_horizontal_vertical()` |
@@ -109,13 +112,13 @@
 | File | Lines | Tools | Group(s) | Registered Tool Names |
 | :--- | ---: | :---: | :--- | :--- |
 | `__init__.py` | 15 | — | — | Loads 27 `MODULES` + any `dev_*.py` via `core/loading.py` |
-| `annotations.py` | 828 | 11 | `drawing` | `add_drawing_dimension`, `arrange_dimensions`, `add_center_marks`, `add_centerlines`, `set_dimension_precision`, `delete_drawing_dimension`, `set_dimension_style`, `set_title_block`, `add_bom_column`, `add_bom_table`, `add_balloons` |
+| `annotations.py` | 867 | 11 | `drawing` | `add_drawing_dimension`, `arrange_dimensions`, `add_center_marks`, `add_centerlines`, `set_dimension_precision`, `delete_drawing_dimension`, `set_dimension_style`, `set_title_block`, `add_bom_column`, `add_bom_table`, `add_balloons` |
 | `appearance.py` | 209 | 2 | `features` | `set_color`, `get_color` |
 | `assembly.py` | 704 | 12 | `assembly` | `list_components`, `list_component_faces`, `list_component_sketches`, `add_component`, `set_subassembly_solving`, `set_component_visibility`, `set_component_fixed`, `move_component`, `delete_component`, `replace_component`, `create_exploded_view`, `show_exploded` |
 | `connection.py` | 28 | 2 | `core` | `connect_solidworks`, `get_solidworks_info` |
 | `documents.py` | 418 | 10 | `core` | `create_new_part`, `create_new_assembly`, `open_document`, `save_document`, `close_document`, `get_document_info`, `copy_file`, `list_open_documents`, `set_custom_properties`, `list_custom_properties` |
-| `drawings.py` | 1,134 | 8 | `drawing` (7), `export` (1) | `create_drawing`, `list_drawing_views`, `add_sheet`, `activate_sheet`, `add_section_view`, `add_detail_view`, `move_drawing_view`, `export_pdf` |
-| `editing.py` | 323 | 4 | `features` | `list_features`, `list_dimensions`, `set_dimension`, `delete_feature` |
+| `drawings.py` | 1,008 | 8 | `drawing` (7), `export` (1) | `create_drawing`, `list_drawing_views`, `add_sheet`, `activate_sheet`, `add_section_view`, `add_detail_view`, `move_drawing_view`, `export_pdf` |
+| `editing.py` | 313 | 4 | `features` | `list_features`, `list_dimensions`, `set_dimension`, `delete_feature` |
 | `equations.py` | 251 | 3 | `features` | `list_equations`, `set_equation`, `delete_equation` |
 | `export.py` | 236 | 2 | `export` | `export_step`, `export_stl` |
 | `features.py` | 310 | 4 | `features` | `extrude_sketch`, `cut_extrude`, `fillet_edges`, `chamfer_edges` |
@@ -123,16 +126,16 @@
 | `holes.py` | 355 | 1 | `features` | `hole_wizard` |
 | `inspection.py` | 299 | 2 | `core` (1), `assembly` (1) | `measure_distance`, `check_interference` |
 | `materials.py` | 163 | 2 | `features` | `list_materials`, `set_material` |
-| `mates.py` | 785 | 7 | `assembly` | `add_mate`, `list_mates`, `edit_mate`, `suppress_mate`, `unsuppress_mate`, `delete_mate`, `step_mate` |
+| `mates.py` | 781 | 7 | `assembly` | `add_mate`, `list_mates`, `edit_mate`, `suppress_mate`, `unsuppress_mate`, `delete_mate`, `step_mate` |
 | `measuring.py` | 82 | 1 | `core` | `measure_part` |
-| `patterns.py` | 413 | 3 | `features` | `linear_pattern`, `circular_pattern`, `mirror_feature` |
+| `patterns.py` | 417 | 3 | `features` | `linear_pattern`, `circular_pattern`, `mirror_feature` |
 | `selection.py` | 258 | 5 | `core` | `list_faces`, `list_edges`, `clear_selection`, `select_edges`, `select_faces` |
-| `shapes.py` | 405 | 4 | `features` | `revolve_sketch`, `sweep`, `loft`, `shell` |
-| `sheet_metal.py` | 1,633 | 12 | `sheetmetal` | `flatten`, `unflatten`, `export_flat_pattern_dxf`, `miter_flange`, `tab`, `forming_tool`, `hem`, `sketched_bend`, `edge_flange`, `sheet_metal_base_flange`, `convert_to_sheet_metal`, `get_sheet_metal_info` |
+| `shapes.py` | 399 | 4 | `features` | `revolve_sketch`, `sweep`, `loft`, `shell` |
+| `sheet_metal.py` | 1,475 | 12 | `sheetmetal` | `flatten`, `unflatten`, `export_flat_pattern_dxf`, `miter_flange`, `tab`, `forming_tool`, `hem`, `sketched_bend`, `edge_flange`, `sheet_metal_base_flange`, `convert_to_sheet_metal`, `get_sheet_metal_info` |
 | `sketch_define.py` | 803 | 5 | `sketch` | `list_sketch_entities`, `add_sketch_relation`, `add_sketch_dimension`, `fully_define_sketch`, `fit_spline` |
 | `sketch_draw.py` | 511 | 9 | `sketch` | `draw_line`, `draw_polyline`, `draw_circle`, `draw_rectangle`, `draw_arc`, `draw_polygon`, `draw_slot`, `draw_point`, `draw_centerline` |
 | `sketches.py` | 291 | 6 | `sketch` | `create_sketch`, `create_sketch_on_face`, `create_offset_plane`, `close_sketch`, `edit_sketch`, `get_sketch_status` |
 | `surfaces.py` | 69 | 1 | `features` | `extrude_surface` |
 | `units.py` | 14 | 1 | `core` | `set_units` |
 | `views.py` | 55 | 1 | `core` | `capture_view` |
-| `weldments.py` | 252 | 2 | `features` | `structural_member`, `get_cut_list` |
+| `weldments.py` | 228 | 2 | `features` | `structural_member`, `get_cut_list` |
