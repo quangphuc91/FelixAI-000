@@ -280,6 +280,12 @@ def find_table_template(app, kind: str, root_override: Optional[str] = None) -> 
     return files[0] if files else None
 
 
+def list_stamps(app, root_override: Optional[str] = None) -> List[str]:
+    """Names (stems) of available drawing stamp blocks (.sldblk) in C:\\AESI / File Locations."""
+    files = _list_files(search_dirs(app, "blocks", root_override=root_override), ".sldblk")
+    return [os.path.splitext(os.path.basename(p))[0] for p in files]
+
+
 def find_stamp(app, name: str, root_override: Optional[str] = None) -> Optional[str]:
     """Find a drawing stamp block (.sldblk) by name (case-insensitive substring or exact stem)."""
     wanted = str(name or "").strip().lower()

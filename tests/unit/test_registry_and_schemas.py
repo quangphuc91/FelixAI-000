@@ -15,15 +15,15 @@ EXPECTED_GROUP_COUNTS = {
     "features": 26,
     "sheetmetal": 12,
     "assembly": 20,
-    "drawing": 18,
+    "drawing": 23,
     "export": 3,
     "guide": 1,
 }
 
 
-def test_all_121_tools_load_with_zero_errors():
+def test_all_126_tools_load_with_zero_errors():
     assert registry.load_errors() == {}
-    assert len(registry.TOOLS) == 121
+    assert len(registry.TOOLS) == 126
 
 
 def test_exact_tool_counts_per_group():
