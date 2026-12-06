@@ -7,7 +7,7 @@ import contextlib
 import logging
 import os
 
-from . import install
+from . import install, standards
 from .com import byref_int
 
 logger = logging.getLogger(__name__)
@@ -73,8 +73,11 @@ def length_unit_during(doc, unit: str):
             logger.warning(f"The document's unit settings were not put back exactly: wanted {before}")
 
 
-def template(app, kind: str, exe_path: str = "auto") -> str:
-    """SolidWorks' own default template (works for any version), else one found on disk."""
+def template(app, kind: str, exe_path: str = "auto", sheet_size: str = None, variant: str = None) -> str:
+    """Company PDM template (C:\\AESI / File Locations) first, then SolidWorks' default template, else on disk."""
+    company = standards.find_template(app, kind, sheet_size=sheet_size, variant=variant)
+    if company:
+        return company
     try:
         path = app.GetUserPreferenceStringValue(TEMPLATE_PREFS[kind])
         if path and os.path.isfile(path):

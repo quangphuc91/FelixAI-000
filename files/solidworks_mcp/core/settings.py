@@ -20,7 +20,12 @@ DEFAULTS = {
     "exe_path": "auto",             # SLDWORKS.exe, or "auto" to find it
     "startup_timeout": 120,         # seconds to wait for SolidWorks to start
     "connection_retry_interval": 5,
-    "default_unit": "mm",
+    "default_unit": "inch",         # US / IPS default for AESI (override with "mm" in settings.json or set_units)
+    "standard_profile": "aesi",     # "aesi" (US/ANSI Inch + C:\AESI PDM vault), "ansi_inch", or "iso"
+    "standards_root": r"C:\AESI",   # AESI PDM vault root (falls back to SOLIDWORKS File Locations / built-ins)
+    "default_projection": "third",  # "third" (ANSI / US) or "first" (ISO / Europe)
+    "default_sheet_size": "B",      # ANSI B (17 x 11 in) default for AESI drawings
+    "default_hole_standard": "ansi_inch",  # "ansi_inch", "ansi_metric", or "iso"
     "log_level": "INFO",
     "log_file": "solidworks_mcp.log",
     "log_max_bytes": 5000000,       # the log rotates at this size

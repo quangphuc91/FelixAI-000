@@ -1,7 +1,7 @@
 """Connecting to SolidWorks."""
 
-from ..core.api import (connection, Err, install, load_errors, log_path, ok, SERVER_VERSION as __version__, settings, tool,
-                        ToolError)
+from ..core.api import (connection, Err, install, load_errors, log_path, ok, SERVER_VERSION as __version__, settings,
+                        standards, tool, ToolError)
 
 
 @tool(group="core", description="Attach to the running SolidWorks, or start it first when none is running.", timeout=300)
@@ -20,6 +20,7 @@ def get_solidworks_info(ctx):
     info["server_version"] = __version__
     info["settings_file"] = str(settings.user_file())     # where the user changes settings
     info["log_file"] = log_path()                          # this server process's log
+    info["standards"] = standards.summary(connection.app if connection.alive() else None)
     info["load_errors"] = load_errors()
     broken = (f" Tool modules that failed to load (their tools are off): {', '.join(sorted(info['load_errors']))}."
               if info["load_errors"] else "")

@@ -7,7 +7,7 @@ import tempfile
 
 from ..core.api import (
     doc_path, doc_title, doc_type, DOC_TYPES, document, Err, ok, open_documents,
-    files, same_path, sw, tool, ToolError, value)
+    files, same_path, standards, sw, tool, ToolError, value)
 
 logger = logging.getLogger(__name__)
 
@@ -17,25 +17,56 @@ template = document.template                # shared with create_drawing (core/d
 save_in_place = document.save_in_place
 
 
-def _new_document(ctx, kind: str, label: str):
-    path = template(ctx.app, kind, ctx.setting("exe_path"))
+def _new_document(ctx, kind: str, label: str, template_choice: str = None):
+    variant = None
+    explicit_path = None
+    if template_choice is not None and str(template_choice).strip():
+        raw = str(template_choice).strip()
+        if raw.lower() in ("default", "standard"):
+            variant = None
+        elif raw.lower() == "profile" and kind == "part":
+            variant = "profile"
+        else:
+            explicit_path = os.path.abspath(raw)
+            if not os.path.isfile(explicit_path):
+                raise ToolError(f"Template not found: {explicit_path}", Err.NOT_FOUND)
+    if explicit_path is not None:
+        path = explicit_path
+        company_found = True
+    else:
+        company = standards.find_template(ctx.app, kind, variant=variant)
+        company_found = bool(company)
+        path = company or template(ctx.app, kind, ctx.setting("exe_path"), variant=variant)
     doc = sw.documents.sw_new_document(ctx.app, path)
     if doc is None:
         raise ToolError(f"Failed to create {label}", Err.LOAD)
     title = doc_title(doc)
     info = document.template_info(doc, path)
-    return ok(f"Created {kind}: {title} (template {info['file']}: {info['unit_system']}, {info['length_unit']}, "
-              f"{info['standard']})", {"name": title, "type": kind.capitalize(), "template": info})
+    info["path"] = path
+    msg = (f"Created {kind}: {title} (template {info['file']}: {info['unit_system']}, {info['length_unit']}, "
+           f"{info['standard']})")
+    if not company_found and standards.profile() == "aesi":
+        msg += (f". Note: no AESI {kind} template was found under {standards.standards_root() or 'standards_root'} "
+                f"or SOLIDWORKS File Locations; used SOLIDWORKS default template.")
+    return ok(msg, {"name": title, "type": kind.capitalize(), "template": info})
 
 
-@tool(group="core", description="Create an empty part from the default template and make it the active document; the result names the template's units and standard.")
-def create_new_part(ctx):
-    return _new_document(ctx, "part", "part document")
+@tool(
+    group="core",
+    description="Create an empty part from the company (C:\\AESI) or default template and make it the active document; the result names the template's units and standard. Pass template='profile' to use AESI Profile Part.prtdot, or an explicit .prtdot path.",
+    params={"template": {"type": "string", "description": "Optional: 'default' (AESI Part), 'profile' (AESI Profile Part), or a .prtdot file path"}},
+)
+def create_new_part(ctx, template=None):
+    return _new_document(ctx, "part", "part document", template_choice=template)
 
 
-@tool(group="core", description="Create an empty assembly from the default template and make it the active document; the result names the template's units and standard.")
-def create_new_assembly(ctx):
-    return _new_document(ctx, "assembly", "assembly")
+@tool(
+    group="core",
+    description="Create an empty assembly from the company (C:\\AESI) or default template and make it the active document; the result names the template's units and standard.",
+    params={"template": {"type": "string", "description": "Optional: explicit .asmdot file path (default: AESI Assembly.asmdot from C:\\AESI or SOLIDWORKS default)"}},
+)
+def create_new_assembly(ctx, template=None):
+    return _new_document(ctx, "assembly", "assembly", template_choice=template)
 
 
 @tool(
