@@ -1,34 +1,177 @@
-"""Standard (ISO) holes from the Hole Wizard."""
+"""Standard (ANSI Inch, ANSI Metric, ISO) holes from the Hole Wizard."""
 
+from fractions import Fraction
 import logging
+import re
 
-from ..core.api import Err, geometry, model, ok, sketch as sk, sw, tool, ToolError, units, value
+from ..core.api import Err, geometry, model, ok, sketch as sk, standards, sw, tool, ToolError, units, value
 
 logger = logging.getLogger(__name__)
 
-# Value1..12 of HoleWizard5 to try first per hole type: the one SolidWorks 2026 accepts (the other stays as the
+# Value1..12 of HoleWizard5 to try first per hole type: the one SolidWorks accepts (the other stays as the
 # fallback). A wrong first try costs a failed feature and its removal.
 KNOWN_GOOD = {"simple": (0, -1)}
 
-# hole type -> (swWzdGeneralHoleTypes_e, swWzdHoleStandardFastenerTypes_e, what the size means)
-HOLE_TYPES = {
-    "simple":      (2, 143, "drill"),    # swWzdHole, ISO drill sizes
-    "counterbore": (0, 139, "thread"),   # swWzdCounterBore, ISO socket head cap screw
-    "countersink": (1, 140, "thread"),   # swWzdCounterSink, ISO socket countersunk head
-    "tapped":      (4, 147, "thread"),   # swWzdTap, ISO tapped hole
+# Verified against SOLIDWORKS 2022 swconst.tlb (swWzdGeneralHoleTypes_e, swWzdHoleStandardFastenerTypes_e)
+HOLE_STANDARD_CODES = {"ansi_inch": 0, "ansi_metric": 1, "iso": 8}
+
+# (standard, hole_type) -> (swWzdGeneralHoleTypes_e, swWzdHoleStandardFastenerTypes_e, size_kind)
+STANDARD_HOLE_TYPES = {
+    "ansi_inch": {
+        "simple":      (2, 18, "drill"),    # swStandardAnsiInchAllDrillSizes (Fractional + Number + Letter)
+        "counterbore": (0, 9,  "thread"),   # swStandardAnsiInchSocketCapScrew
+        "countersink": (1, 13, "thread"),   # swStandardAnsiInchFlatSocket82
+        "tapped":      (4, 27, "thread"),   # swStandardAnsiInchTappedHole
+    },
+    "ansi_metric": {
+        "simple":      (2, 39, "drill"),    # swStandardAnsiMetricDrillSizes
+        "counterbore": (0, 33, "thread"),   # swStandardAnsiMetricSocketHeadCapScrew
+        "countersink": (1, 35, "thread"),   # swStandardAnsiMetricFlatSocket82
+        "tapped":      (4, 43, "thread"),   # swStandardAnsiMetricTappedHole
+    },
+    "iso": {
+        "simple":      (2, 143, "drill"),   # swStandardISODrillSizes
+        "counterbore": (0, 139, "thread"),  # swStandardISOSocketHeadCap
+        "countersink": (1, 140, "thread"),  # swStandardISOSocketCTSKFlatHead
+        "tapped":      (4, 147, "thread"),  # swStandardISOTappedHole
+    },
 }
+# Kept for backward compatibility
+HOLE_TYPES = STANDARD_HOLE_TYPES["iso"]
+
+# Standard UNC coarse defaults when a bare ANSI Inch fastener size is given for a tapped hole
+_UNC_DEFAULTS = {
+    "#0": "#0-80", "#1": "#1-64", "#2": "#2-56", "#3": "#3-48", "#4": "#4-40",
+    "#5": "#5-40", "#6": "#6-32", "#8": "#8-32", "#10": "#10-24", "#12": "#12-24",
+    "1/4": "1/4-20", "5/16": "5/16-18", "3/8": "3/8-16", "7/16": "7/16-14",
+    "1/2": "1/2-13", "9/16": "9/16-12", "5/8": "5/8-11", "3/4": "3/4-10",
+    "7/8": "7/8-9", "1": "1-8",
+}
+
+_NUMBER_SCREW = re.compile(r"^#?(\d{1,2})(?:-(\d+))?$")
+_FRAC_INCH = re.compile(r"^(\d+)(?:\s+(\d+)/(\d+)|/(\d+))?(?:-(\d+))?$")
+
+
+def _detect_standard(raw_size: str, hole_kind: str, unit, explicit_standard) -> str:
+    """Resolve Hole Wizard standard ('ansi_inch', 'ansi_metric', or 'iso')."""
+    if explicit_standard is not None and str(explicit_standard).strip():
+        key = str(explicit_standard).strip().lower().replace(" ", "_").replace("-", "_")
+        if key not in HOLE_STANDARD_CODES:
+            raise ToolError(f"Unknown standard '{explicit_standard}'. Use one of: {', '.join(HOLE_STANDARD_CODES)}",
+                            Err.INPUT)
+        return key
+    text = str(raw_size or "").strip().upper().replace("Ø", "")
+    # Explicit metric markers always route to ISO (keeps doctor --check & M6 calls seamless)
+    if text.endswith("MM") or (text.startswith("M") and len(text) > 1 and text[1].isdigit()):
+        return "iso"
+    if hole_kind == "simple" and units.parse(unit) == "mm":
+        return "iso"
+    # Explicit ANSI Inch markers: #8-32, 1/4-20, 1/4, 0.25", single-letter drill A-Z, or N-TPI
+    if (text.startswith("#") or "/" in text or text.endswith(('"', "IN", "INCH"))
+            or "-" in text or (len(text) == 1 and "A" <= text <= "Z")):
+        return "ansi_inch"
+    return standards.default_hole_standard()
+
+
+def _parse_ansi_inch_size(raw_size: str, hole_kind: str):
+    """Parse an ANSI Inch drill or fastener size into (size_text, diameter_m, thread_diameter_m)."""
+    text = str(raw_size or "").strip().upper().replace("Ø", "").replace('"', "")
+    text = re.sub(r"\s*(INCHES|INCH|IN)\s*$", "", text).strip()
+    if not text:
+        raise ToolError("Give an ANSI Inch size (e.g. '1/4', '#7', 'F' for simple; '#10-32', '1/4-20' for tapped; "
+                        "'#10', '1/4' for counterbore/countersink).", Err.INPUT)
+
+    if hole_kind == "simple":
+        # Number drill (#1..#80)
+        m_num = re.match(r"^#(\d{1,2})$", text)
+        if m_num and 1 <= int(m_num.group(1)) <= 80:
+            return f"#{int(m_num.group(1))}", -1.0, None
+        # Letter drill (A..Z)
+        if len(text) == 1 and "A" <= text <= "Z":
+            return text, -1.0, None
+        # Fractional inch drill (e.g. 1/4, 17/64, 1 1/4)
+        m_frac = re.match(r"^(?:(\d+)\s+)?(\d+)/(\d+)$", text)
+        if m_frac:
+            whole = int(m_frac.group(1) or 0)
+            num, den = int(m_frac.group(2)), int(m_frac.group(3))
+            if den <= 0 or num <= 0:
+                raise ToolError(f"Bad fractional drill size '{raw_size}'", Err.INPUT)
+            inches = whole + num / den
+            label = f"{whole} {num}/{den}" if whole else f"{num}/{den}"
+            return label, inches * 0.0254, None
+        # Decimal inch (e.g. 0.25 -> map to exact 64th fraction if it matches)
+        try:
+            inches = float(text)
+        except ValueError:
+            raise ToolError(f"Bad ANSI Inch drill size '{raw_size}'. Use fractional (e.g. '1/4', '17/64'), "
+                            f"number ('#7'), letter ('F'), or decimal inch ('0.25').", Err.INPUT)
+        if not (0 < inches <= 20):
+            raise ToolError(f"Bad ANSI Inch drill diameter '{raw_size}': must be between 0 and 20 inches.", Err.INPUT)
+        frac = Fraction(inches).limit_denominator(64)
+        if abs(float(frac) - inches) < 1e-4:
+            whole = frac.numerator // frac.denominator
+            rem = frac.numerator % frac.denominator
+            if rem == 0:
+                label = str(whole)
+            elif whole:
+                label = f"{whole} {rem}/{frac.denominator}"
+            else:
+                label = f"{rem}/{frac.denominator}"
+            return label, inches * 0.0254, None
+        return f"{inches:g}", inches * 0.0254, None
+
+    # Fastener / thread sizes: #4-40, #10-32, 1/4-20, 3/8-16, #10, 1/4, 1-8
+    m_num = _NUMBER_SCREW.match(text)
+    if m_num and int(m_num.group(1)) in (0, 1, 2, 3, 4, 5, 6, 8, 10, 12) and (text.startswith("#") or m_num.group(2)):
+        n = int(m_num.group(1))
+        tpi = m_num.group(2)
+        base = f"#{n}"
+        major_in = 0.060 + 0.013 * n
+        if hole_kind == "tapped":
+            size_text = f"{base}-{tpi}" if tpi else _UNC_DEFAULTS.get(base, base)
+        else:
+            size_text = base
+        return size_text, -1.0, major_in * 0.0254
+
+    m_f = _FRAC_INCH.match(text)
+    if m_f:
+        a = int(m_f.group(1))
+        b = int(m_f.group(2)) if m_f.group(2) else None
+        c = int(m_f.group(3) or m_f.group(4) or 0)
+        tpi = m_f.group(5)
+        if b is not None and c > 0:
+            major_in = a + b / c
+            base = f"{a} {b}/{c}"
+        elif c > 0:
+            major_in = a / c
+            base = f"{a}/{c}"
+        else:
+            major_in = float(a)
+            base = str(a)
+        if not (0 < major_in <= 6.0):
+            raise ToolError(f"Bad ANSI Inch fastener size '{raw_size}' (use e.g. '#10-32', '1/4-20', '3/8').", Err.INPUT)
+        if hole_kind == "tapped":
+            size_text = f"{base}-{tpi}" if tpi else _UNC_DEFAULTS.get(base, base)
+        else:
+            size_text = base
+        return size_text, -1.0, major_in * 0.0254
+
+    raise ToolError(f"Bad ANSI Inch thread/fastener size '{raw_size}' (use e.g. '#8-32', '#10-24', '1/4-20', '3/8-16').",
+                    Err.INPUT)
 
 
 @tool(
     group="features",
-    description="Make a standard ISO Hole Wizard hole at a model point on a flat face. hole_type: 'simple' (drilled; size = standard ISO drill diameter in mm; with a unit other than mm write it '6.5mm'), 'counterbore' (socket head cap screw; size like 'M6'), 'countersink' (countersunk socket screw; size like 'M6') or 'tapped' (size like 'M6'; with depth, depth is the tap drill depth and the thread is 1 x the thread diameter deep). Leave depth out for a through hole. Several holes of the same type and size on one flat face: give points instead of x, y, z; they become one Hole Wizard feature (one call, one feature). The positions are dimensioned from the edges named in dimension_from (the user's references; one call per group of holes sharing their edges); what no named edge covers is dimensioned from the origin and listed in dimensions_from_origin (not from your spec); an edge dimension that could not be made is listed in edge_dimensions_missing with a warning.",
+    description="Make a standard Hole Wizard hole (ANSI Inch by default under AESI/US standards; also supports ANSI Metric and ISO) at a model point on a flat face. hole_type: 'simple' (drilled; ANSI Inch e.g. '1/4', '#7', 'F', or ISO mm e.g. '6.5mm'), 'counterbore' (socket head cap screw; e.g. '#10', '1/4', 'M6'), 'countersink' (82 deg flat socket screw; e.g. '#10', '1/4', 'M6') or 'tapped' (e.g. '#10-32', '1/4-20', '3/8-16', 'M6'; with depth, depth is the tap drill depth and the thread is 1 x the thread diameter deep). Leave depth out for a through hole. Several holes of the same type and size on one flat face: give points instead of x, y, z; they become one Hole Wizard feature (one call, one feature). The positions are dimensioned from the edges named in dimension_from (the user's references; one call per group of holes sharing their edges); what no named edge covers is dimensioned from the origin and listed in dimensions_from_origin (not from your spec); an edge dimension that could not be made is listed in edge_dimensions_missing with a warning.",
     params={'hole_type': {'type': 'string',
                    'enum': ['simple', 'counterbore', 'countersink', 'tapped'],
                    'default': 'simple',
                    'description': 'Kind of hole'},
      'size': {'type': 'string',
-              'description': "Drill diameter in mm for 'simple' (e.g. '6.5'), or thread size for the "
-                             "others (e.g. 'M6')"},
+              'description': "ANSI Inch size (e.g. '1/4', '#7', 'F' for simple; '#10-32', '1/4-20' for tapped; '#10', '1/4' for counterbore/countersink) or metric size (e.g. '6.5mm', 'M6')"},
+     'standard': {'type': 'string',
+                  'enum': ['ansi_inch', 'ansi_metric', 'iso'],
+                  'description': "Hole standard (default: auto-detected from size/unit, else profile default 'ansi_inch')"},
      'x': {'type': 'number', 'description': 'X of the hole position on the face'},
      'y': {'type': 'number', 'description': 'Y of the hole position on the face'},
      'z': {'type': 'number', 'description': 'Z of the hole position on the face'},
@@ -52,49 +195,56 @@ HOLE_TYPES = {
     needs='part',
     clears_selection=True,
 )
-def hole_wizard(ctx, size, hole_type="simple", x=None, y=None, z=None, depth=None, unit=None, points=None, dimension_from=None):
+def hole_wizard(ctx, size, hole_type="simple", standard=None, x=None, y=None, z=None, depth=None, unit=None, points=None, dimension_from=None):
     doc = ctx.doc
     model.require_closed_sketch(doc)
 
     kind = str(hole_type or "simple").strip().lower()
     if kind not in HOLE_TYPES:
         raise ToolError(f"Unknown hole_type '{hole_type}'. Use one of: {', '.join(HOLE_TYPES)}", Err.INPUT)
-    generic_type, fastener_type, size_kind = HOLE_TYPES[kind]
 
     # the size as the Hole Wizard tables spell it
     if size is None or str(size).strip() == "":
-        raise ToolError("Give a size: a drill diameter in mm for 'simple' (e.g. 6.5), "
-                        "or a thread size like 'M6' for the other types", Err.INPUT)
-    text = str(size).strip().upper().replace("Ø", "")
-    if size_kind == "drill":
-        # drill sizes are ISO millimetres whatever `unit` says: with another unit, a bare number is ambiguous
-        # (0.25 meant as inch would make a 0.25 mm hole), so it must say mm
-        if (units.parse(unit) or units.default()) != "mm" and not text.endswith("MM"):
-            raise ToolError(f"size '{size}' has no unit, and unit is {units.label(unit)}: a 'simple' hole's size is "
-                            f"an ISO drill diameter in millimetres. Give it with mm, e.g. '6.5mm' (inch drill sizes "
-                            f"are not in the ISO table)", Err.INPUT)
-        try:
-            diameter_mm = float(text.replace("MM", "").replace("M", ""))
-        except ValueError:
-            raise ToolError(f"Bad drill diameter '{size}' (give millimetres, e.g. 6.5)", Err.INPUT)
-        # size 0 or a negative size made SolidWorks fall back to a 10 mm hole, reported as 0 mm
-        if not (0 < diameter_mm <= 1000):
-            raise ToolError(f"Bad drill diameter '{size}': give a diameter in millimetres greater than 0 "
-                            f"(e.g. 6.5)", Err.INPUT)
-        size_text = f"Ø{diameter_mm:.1f}" if abs(diameter_mm * 10 - round(diameter_mm * 10)) < 1e-9 \
-            else f"Ø{diameter_mm:g}"
-        diameter_m = diameter_mm / 1000.0
+        raise ToolError("Give a size: e.g. '1/4', '#10-32', '1/4-20' (ANSI Inch) or '6.5mm', 'M6' (metric).", Err.INPUT)
+
+    std_key = _detect_standard(size, kind, unit, standard)
+    std_code = HOLE_STANDARD_CODES[std_key]
+    generic_type, fastener_type, size_kind = STANDARD_HOLE_TYPES[std_key][kind]
+
+    thread_diameter_m = None
+    if std_key == "ansi_inch":
+        size_text, diameter_m, thread_diameter_m = _parse_ansi_inch_size(size, kind)
     else:
-        if not text.startswith("M"):
-            text = "M" + text
-        try:
-            thread = float(text[1:].split("X")[0])
-        except ValueError:
-            raise ToolError(f"Bad thread size '{size}' (use e.g. M6)", Err.INPUT)
-        if not (0 < thread <= 300):
-            raise ToolError(f"Bad thread size '{size}' (use e.g. M6)", Err.INPUT)
-        size_text = text
-        diameter_m = -1.0                  # let the standard decide
+        text = str(size).strip().upper().replace("Ø", "")
+        if size_kind == "drill":
+            # drill sizes are metric millimetres: with another unit, a bare number is ambiguous
+            if (units.parse(unit) or units.default()) != "mm" and not text.endswith("MM"):
+                raise ToolError(f"size '{size}' has no unit, and unit is {units.label(unit)}: a metric 'simple' hole "
+                                f"size is in millimetres. Give '6.5mm' or set standard='ansi_inch' for inch drills.",
+                                Err.INPUT)
+            try:
+                diameter_mm = float(text.replace("MM", "").replace("M", ""))
+            except ValueError:
+                raise ToolError(f"Bad drill diameter '{size}' (give millimetres, e.g. 6.5)", Err.INPUT)
+            # size 0 or a negative size made SolidWorks fall back to a 10 mm hole, reported as 0 mm
+            if not (0 < diameter_mm <= 1000):
+                raise ToolError(f"Bad drill diameter '{size}': give a diameter in millimetres greater than 0 "
+                                f"(e.g. 6.5)", Err.INPUT)
+            size_text = f"Ø{diameter_mm:.1f}" if abs(diameter_mm * 10 - round(diameter_mm * 10)) < 1e-9 \
+                else f"Ø{diameter_mm:g}"
+            diameter_m = diameter_mm / 1000.0
+        else:
+            if not text.startswith("M"):
+                text = "M" + text
+            try:
+                thread = float(text[1:].split("X")[0])
+            except ValueError:
+                raise ToolError(f"Bad thread size '{size}' (use e.g. M6)", Err.INPUT)
+            if not (0 < thread <= 300):
+                raise ToolError(f"Bad thread size '{size}' (use e.g. M6)", Err.INPUT)
+            size_text = text
+            diameter_m = -1.0                  # let the standard decide
+            thread_diameter_m = thread / 1000.0
 
     unit_str = units.label(unit)
     if points is not None:
@@ -172,19 +322,17 @@ def hole_wizard(ctx, size, hole_type="simple", x=None, y=None, z=None, depth=Non
     # the tap drill to `depth`, the thread 1 x D deep.
     attempts = KNOWN_GOOD.get(kind, (-1, 0))
     if kind == "tapped":
-        attempts = (0, -1) if through else ([thread / 1000.0] + [-1] * 11,)
+        attempts = (0, -1) if through else ([thread_diameter_m] + [-1] * 11, -1, 0)
     feat, had_rebuild_error = None, False
     for v in attempts:
         if not sw.holes.sw_select_face_at(doc, face, x_m, y_m, z_m):
             raise ToolError(f"Could not select the face at {where}", Err.SELECTION)
         candidate = sw.holes.sw_hole_wizard(doc, generic_type, fastener_type, size_text, end_type, diameter_m,
-                                            depth_m, v)
+                                            depth_m, v, standard_code=std_code)
 
-        if candidate is None:
-            remove_new()
-            continue
-        if model.feature_error(candidate):
-            had_rebuild_error = True
+        if candidate is None or model.feature_error(candidate):
+            if candidate is not None:
+                had_rebuild_error = True
             remove_new()
             # the face object may be stale after the delete: find it again
             refreshed = [f for dist, f in geometry.faces_at_point(doc, x_m, y_m, z_m)
@@ -203,11 +351,16 @@ def hole_wizard(ctx, size, hole_type="simple", x=None, y=None, z=None, depth=Non
         if had_rebuild_error:
             raise ToolError(f"Not created: the {kind} hole {size_text} fails to rebuild at {where} "
                             f"(is the part thick enough for it?)", Err.FEATURE)
-        hint = ("Standard drill sizes go in 0.1 mm steps up to 10 mm and coarser above; "
-                "for another diameter sketch a circle and use cut_extrude."
-                if size_kind == "drill" else
-                "Use a standard ISO thread size (M3, M4, M5, M6, M8, M10, M12...).")
-        raise ToolError(f"SolidWorks could not make a {kind} hole of size {size_text} at {where}. {hint}",
+        if std_key == "ansi_inch":
+            hint = ("Use a standard ANSI Inch drill size ('1/4', '3/8', '#7', 'F') or sketch a circle + cut_extrude."
+                    if size_kind == "drill" else
+                    "Use a standard ANSI Inch size ('#6-32', '#8-32', '#10-24', '#10-32', '1/4-20', '3/8-16', '1/2-13').")
+        else:
+            hint = ("Standard drill sizes go in 0.1 mm steps up to 10 mm and coarser above; "
+                    "for another diameter sketch a circle and use cut_extrude."
+                    if size_kind == "drill" else
+                    "Use a standard metric thread size (M3, M4, M5, M6, M8, M10, M12...).")
+        raise ToolError(f"SolidWorks could not make a {std_key} {kind} hole of size {size_text} at {where}. {hint}",
                         Err.FEATURE)
 
     # the other points join the same feature: they go into its placement sketch, which rebuilds the hole at each
@@ -219,7 +372,7 @@ def hole_wizard(ctx, size, hole_type="simple", x=None, y=None, z=None, depth=Non
                             f"rebuild with them). Check the points are inside the face.", Err.FEATURE)
 
     feat_name = feat.Name
-    data = {"feature_name": feat_name, "hole_type": kind, "size": size_text,
+    data = {"feature_name": feat_name, "standard": std_key, "hole_type": kind, "size": size_text,
             "position": {"x": x, "y": y, "z": z}, "unit": unit_str, "through": through,
             "solid_bodies": model.solid_body_count(doc)}
     if points is not None:
