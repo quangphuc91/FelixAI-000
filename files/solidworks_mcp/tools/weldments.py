@@ -5,16 +5,27 @@ import math
 import os
 import re
 
-from ..core.api import Err, geometry, library, model, ok, sketch as sk, sw, tool, ToolError, units, value
+from ..core.api import Err, geometry, library, model, ok, sketch as sk, standards as stdlib, sw, tool, ToolError, units, value
 
 logger = logging.getLogger(__name__)
 
 CORNERS = {"miter": 1, "butt1": 2, "butt2": 3, "none": 0}         # swSolidworksWeldmentEndCondOptions_e
 
 
+def _profile_roots(app=None) -> list:
+    """Weldment profile folders: company PDM (C:\\AESI\\Weldment Profiles / SW File Locations) first, then built-in."""
+    roots = list(stdlib.weldment_profile_roots(app))
+    seen = {os.path.normpath(r).lower() for r in roots}
+    builtin = library.find_library(app, "weldment profiles")
+    if builtin and os.path.normpath(builtin).lower() not in seen:
+        roots.append(builtin)
+    return roots
+
+
 def _profile_root(app=None):
-    """The installed weldment profile folder, or None."""
-    return library.find_library(app, "weldment profiles")
+    """Primary weldment profile folder, or None."""
+    roots = _profile_roots(app)
+    return roots[0] if roots else None
 
 
 def _choices(folder, ext=None) -> list:
@@ -29,6 +40,71 @@ def _choices(folder, ext=None) -> list:
 
 def _match(wanted, names):
     return {n.lower(): n for n in names}.get(str(wanted or "").strip().lower())
+
+
+def _resolve_profile(app, standard: str, kind_name: str, size: str) -> tuple:
+    """Resolve (standard, type, size) across company PDM + built-in weldment profile libraries.
+
+    Supports both:
+      - 3-level per-size folder layout (AESI: <root>/<std>/<type>/<size>.SLDLFP, config_name="")
+      - 2-level configured file layout (SOLIDWORKS built-in: <root>/<std>/<type>.sldlfp, config_name=size)
+    Returns (std_name, type_name, size_label, sldlfp_path, config_name).
+    """
+    roots = _profile_roots(app)
+    if not roots:
+        raise ToolError("No weldment profile library was found (checked C:\\AESI\\Weldment Profiles, "
+                        "SOLIDWORKS File Locations, and ProgramData\\SOLIDWORKS).", Err.NOT_FOUND)
+    all_standards = []
+    std_folders = []
+    for root in roots:
+        for s in _choices(root):
+            if s.lower() not in {x.lower() for x in all_standards}:
+                all_standards.append(s)
+            if s.lower() == str(standard or "").strip().lower():
+                std_folders.append((s, os.path.join(root, s)))
+    if not std_folders:
+        raise ToolError(f"No profile standard '{standard}'. Standards: {', '.join(all_standards)}", Err.INPUT)
+
+    all_types = []
+    matched_type = None
+    for std_label, std_dir in std_folders:
+        dir_types = _choices(std_dir)                  # 3-level: <std>/<type>/<size>.sldlfp
+        file_types = _choices(std_dir, ".sldlfp")      # 2-level: <std>/<type>.sldlfp
+        for t in dir_types + file_types:
+            if t.lower() not in {x.lower() for x in all_types}:
+                all_types.append(t)
+        if matched_type is None:
+            hit_dir = _match(kind_name, dir_types)
+            if hit_dir is not None:
+                matched_type = ("dir", std_label, hit_dir, os.path.join(std_dir, hit_dir))
+            else:
+                hit_file = _match(kind_name, file_types)
+                if hit_file is not None:
+                    # Find actual filename preserving case (.sldlfp vs .SLDLFP)
+                    actual = next(n for n in os.listdir(std_dir)
+                                  if n.lower() == (hit_file + ".sldlfp").lower())
+                    matched_type = ("file", std_label, hit_file, os.path.join(std_dir, actual))
+    if matched_type is None:
+        raise ToolError(f"No profile type '{kind_name}' in {std_folders[0][0]}. Types: {', '.join(all_types[:60])}",
+                        Err.INPUT)
+
+    layout_kind, std_label, type_label, target_path = matched_type
+    if layout_kind == "dir":
+        sizes = _choices(target_path, ".sldlfp")
+        chosen = (_match(size, sizes)
+                  or _match(str(size).replace(" ", ""), sizes)
+                  or _match(str(size).replace(" ", "").replace("x", " x "), sizes))
+        if chosen is None:
+            raise ToolError(f"No size '{size}' for {std_label} {type_label}. Sizes: {', '.join(sizes[:60])}",
+                            Err.INPUT)
+        actual = next(n for n in os.listdir(target_path) if n.lower() == (chosen + ".sldlfp").lower())
+        return std_label, type_label, chosen, os.path.join(target_path, actual), ""
+
+    sizes = sw.weldments.sw_profile_sizes(app, target_path)
+    chosen = _match(size, sizes) or _match(str(size).replace(" ", "").replace("x", " x "), sizes)
+    if chosen is None:
+        raise ToolError(f"No size '{size}' for {std_label} {type_label}. Sizes: {', '.join(sizes[:60])}", Err.INPUT)
+    return std_label, type_label, chosen, target_path, chosen
 
 
 @tool(
@@ -50,23 +126,7 @@ def structural_member(ctx, sketch, type, size, standard, corner="miter"):
     corner_key = str(corner or "miter").strip().lower()
     if corner_key not in CORNERS:
         raise ToolError(f"corner must be one of: {', '.join(CORNERS)}", Err.INPUT)
-    root = _profile_root(ctx.app)
-    if root is None:
-        raise ToolError("No weldment profile library is installed (ProgramData\\SOLIDWORKS\\SOLIDWORKS 20xx\\"
-                        "weldment profiles).", Err.NOT_FOUND)
-    standards = _choices(root)
-    std = _match(standard, standards)
-    if std is None:
-        raise ToolError(f"No profile standard '{standard}'. Standards: {', '.join(standards)}", Err.INPUT)
-    types = _choices(os.path.join(root, std), ".sldlfp")
-    kind = _match(type, types)
-    if kind is None:
-        raise ToolError(f"No profile type '{type}' in {std}. Types: {', '.join(types)}", Err.INPUT)
-    path = os.path.join(root, std, kind + ".sldlfp")
-    sizes = sw.weldments.sw_profile_sizes(ctx.app, path)
-    chosen = _match(size, sizes) or _match(str(size).replace(" ", "").replace("x", " x "), sizes)
-    if chosen is None:
-        raise ToolError(f"No size '{size}' for {std} {kind}. Sizes: {', '.join(sizes[:60])}", Err.INPUT)
+    std, kind, chosen, path, config_name = _resolve_profile(ctx.app, standard, type, size)
     names = model.sketch_names(doc)
     name = model.match_name(sketch, names)
     if name is None:
@@ -86,7 +146,7 @@ def structural_member(ctx, sketch, type, size, standard, corner="miter"):
     was_open = ctx.app.GetOpenDocumentByName(path) is not None
     try:
         sw.weldments.sw_weldment_feature(doc)              # the Weldment feature makes the cut list
-        feat = sw.weldments.sw_structural_member(doc, segments, path, chosen, CORNERS[corner_key])
+        feat = sw.weldments.sw_structural_member(doc, segments, path, config_name, CORNERS[corner_key])
     except Exception as e:
         logger.debug(f"Structural member: {e}")
     finally:

@@ -5,21 +5,24 @@ import logging
 import os
 import re
 
-from ..core.api import connection, Err, install, ok, sw, tool, ToolError, value
+from ..core.api import connection, Err, install, ok, standards, sw, tool, ToolError, value
 
 logger = logging.getLogger(__name__)
 
-_cache = None           # every material of every database, read once
-
+_cache = None           # (cache_key, rows)
 _TOKEN = re.compile(r'<classification name="([^"]*)"|<material name="([^"]*)"|<DENS\b[^>]*\bvalue="([^"]*)"')
 
 
 def _database_files(exe_path: str) -> list:
-    """The .sldmat files SolidWorks ships with, the main database first."""
+    """Company (.sldmat from C:\\AESI / File Locations) first, then SolidWorks shipped databases."""
+    app = connection.app if connection.alive() else None
+    files = list(standards.material_databases(app))
+    seen = {p.lower() for p in files}
+
     roots = []
-    if connection.alive():
+    if app is not None:
         try:
-            exe = value(connection.app, "GetExecutablePath")
+            exe = value(app, "GetExecutablePath")
             roots.append(exe if os.path.isdir(exe) else os.path.dirname(exe))
         except Exception:
             pass
@@ -27,23 +30,26 @@ def _database_files(exe_path: str) -> list:
     if exe:
         roots.append(os.path.dirname(exe))
     roots.append(r"C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS")
-    files = []
+    builtin = []
     for root in roots:
         for path in glob.glob(os.path.join(root, "lang", "*", "sldmaterials", "*.sldmat")):
-            if path.lower() not in (f.lower() for f in files):
-                files.append(path)
-    files.sort(key=lambda p: (0 if os.path.basename(p).lower() == "solidworks materials.sldmat" else 1,
-                              os.path.basename(p).lower()))
-    return files
+            if path.lower() not in seen:
+                seen.add(path.lower())
+                builtin.append(path)
+    builtin.sort(key=lambda p: (0 if os.path.basename(p).lower() == "solidworks materials.sldmat" else 1,
+                                os.path.basename(p).lower()))
+    return files + builtin
 
 
 def _load(exe_path: str = "auto") -> list:
     """Every material: name, category, density, database."""
     global _cache
-    if _cache is not None:
-        return _cache
+    db_files = _database_files(exe_path)
+    key = tuple(p.lower() for p in db_files)
+    if _cache is not None and isinstance(_cache, tuple) and _cache[0] == key:
+        return _cache[1]
     rows = []
-    for path in _database_files(exe_path):
+    for path in db_files:
         try:
             with open(path, "rb") as f:
                 raw = f.read()
@@ -67,7 +73,7 @@ def _load(exe_path: str = "auto") -> list:
                 except ValueError:
                     pass
     if rows:
-        _cache = rows
+        _cache = (key, rows)
     return rows
 
 
