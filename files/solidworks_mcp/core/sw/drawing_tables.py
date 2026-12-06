@@ -73,14 +73,45 @@ def sw_add_revision_row(rev_table, revision: str):
 
 
 def sw_insert_weldment_table(view, x: float, y: float, configuration: str = "", template: str = "",
-                             anchor: int = 2, use_anchor: bool = False):
-    """Insert a weldment cut list table for `view`. Returns IWeldmentCutListAnnotation or None."""
-    try:
-        return view.InsertWeldmentTable(bool(use_anchor), float(x), float(y), int(anchor),
-                                        str(configuration or ""), str(template or ""))
-    except Exception as e:
-        logger.debug(f"InsertWeldmentTable failed: {e}")
-        return None
+                             anchor: int = 2, use_anchor: bool = False, extra_configs: list = None):
+    """Insert a weldment cut list table for `view`. Returns IWeldmentCutListAnnotation or None.
+
+    Tries derived weldment configuration names (`<config><As Welded>`, `<As Machined>`, etc.) because
+    SOLIDWORKS' IView::InsertWeldmentTable returns None when given a parent config name instead of the
+    derived `<As Welded>` configuration.
+    """
+    candidates = []
+    seen = set()
+
+    def add_cfg(name: str) -> None:
+        text = str(name or "")
+        if text not in seen:
+            seen.add(text)
+            candidates.append(text)
+
+    base = str(configuration or "").strip()
+    if base and "<" not in base:
+        add_cfg(f"{base}<As Welded>")
+    for c in (extra_configs or []):
+        if "as welded" in str(c).lower():
+            add_cfg(c)
+    if base:
+        add_cfg(base)
+        if "<" not in base:
+            add_cfg(f"{base}<As Machined>")
+    for c in (extra_configs or []):
+        add_cfg(c)
+    add_cfg("")
+
+    tpl = str(template or "")
+    for cfg in candidates:
+        try:
+            table = view.InsertWeldmentTable(bool(use_anchor), float(x), float(y), int(anchor), cfg, tpl)
+            if table is not None:
+                return table
+        except Exception as e:
+            logger.debug(f"InsertWeldmentTable(cfg={cfg!r}) failed: {e}")
+    return None
 
 
 def sw_insert_hole_table(drawing, view, origin_obj, origin_sheet_xy, hole_items: list,

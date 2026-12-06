@@ -65,8 +65,10 @@ def test_live_m4b_rev_table_hole_table_stamp_and_note(live_sw, close_created_doc
         close_created_docs.append(dwg.data["drawing"])
 
     rev = _run_ok("add_revision_table", {"revision": "A", "description": "INITIAL RELEASE"})
-    assert "aesi rev table" in rev.data.get("template", "").lower()
+    # AESI Drawing - B.drwdot already includes an AESI revision table, so updating it in-place is expected
     assert rev.data.get("revision_added") == "A"
+    if rev.data.get("created"):
+        assert "aesi rev table" in rev.data.get("template", "").lower()
 
     views = _run_ok("list_drawing_views", {}).data["views"]
     # Find the view showing the 2 circular holes

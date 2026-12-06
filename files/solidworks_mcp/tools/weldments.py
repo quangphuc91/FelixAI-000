@@ -163,6 +163,7 @@ def structural_member(ctx, sketch, type, size, standard, corner="miter"):
         model.remove_new_features(doc, known)
         model.rebuild(doc)
         raise ToolError(f"Not created: {problem}.", Err.FEATURE)
+    sw.weldments.sw_update_cut_list(doc)
     rows = []
     for body in geometry.solid_bodies(doc)[bodies_before:]:
         box = [float(v) * 1000 for v in value(body, "GetBodyBox")]

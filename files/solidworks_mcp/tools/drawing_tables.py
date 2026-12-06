@@ -54,16 +54,17 @@ def add_revision_table(ctx, revision=None, description=None, shape="triangle", x
     tpl = _resolve_template(ctx.app, template, "revision")
 
     existing = sw.drawing_tables.sw_sheet_tables_by_type(drawing, sw.drawing_tables.TABLE_REVISION)
+    created = not bool(existing)
     if existing:
-        raise ToolError("The active sheet already has a revision table.", Err.INPUT)
-
-    width, height, _ = dwg.sheet_size(drawing)
-    place = dwg.sheet_place(drawing, x_sheet, y_sheet, (width - 0.012, height - 0.012))
-    table = sw.drawing_tables.sw_insert_revision_table(
-        drawing, place[0], place[1], template=tpl, shape=_REV_SHAPES[shape_key], anchor=2
-    )
-    if table is None:
-        raise ToolError("SolidWorks could not insert the revision table.", Err.FEATURE)
+        table = existing[0]
+    else:
+        width, height, _ = dwg.sheet_size(drawing)
+        place = dwg.sheet_place(drawing, x_sheet, y_sheet, (width - 0.012, height - 0.012))
+        table = sw.drawing_tables.sw_insert_revision_table(
+            drawing, place[0], place[1], template=tpl, shape=_REV_SHAPES[shape_key], anchor=2
+        )
+        if table is None:
+            raise ToolError("SolidWorks could not insert the revision table.", Err.FEATURE)
 
     added_rev = None
     if revision is not None and str(revision).strip():
@@ -84,8 +85,9 @@ def add_revision_table(ctx, revision=None, description=None, shape="triangle", x
 
     sw.drawing.sw_finish(drawing)
     rows = dwg.table_rows(table)
-    data = {"shape": shape_key, "header": rows[0] if rows else [], "rows": rows[1:] if len(rows) > 1 else []}
-    if tpl:
+    data = {"created": created, "shape": shape_key,
+            "header": rows[0] if rows else [], "rows": rows[1:] if len(rows) > 1 else []}
+    if tpl and created:
         data["template"] = os.path.basename(tpl)
     if added_rev:
         data["revision_added"] = added_rev
@@ -95,7 +97,8 @@ def add_revision_table(ctx, revision=None, description=None, shape="triangle", x
         hits = dwg.overlaps(box, dwg.view_boxes(drawing))
         if hits:
             data["overlaps"] = hits
-    msg = f"Added revision table ({len(data['rows'])} row(s))" + (f" using {data['template']}" if tpl else "")
+    action = "Added revision table" if created else "Updated existing revision table"
+    msg = f"{action} ({len(data['rows'])} row(s))" + (f" using {data['template']}" if data.get("template") else "")
     if data.get("overlaps"):
         msg += f". WARNING: it overlaps {', '.join(data['overlaps'])} - give x_sheet / y_sheet"
     return ok(msg, data)
@@ -140,8 +143,20 @@ def add_weldment_cut_list(ctx, view=None, x_sheet=None, y_sheet=None, template=N
         configuration = str(target.ReferencedConfiguration or "")
     except Exception:
         pass
+    part_doc, _, _ = dwg.view_model(target)
+    extra_configs = []
+    if part_doc is not None:
+        try:
+            sw.weldments.sw_update_cut_list(part_doc)
+        except Exception:
+            pass
+        try:
+            extra_configs = [str(c) for c in (value(part_doc, "GetConfigurationNames") or [])]
+        except Exception:
+            pass
     table = sw.drawing_tables.sw_insert_weldment_table(
-        target, place[0], place[1], configuration=configuration, template=tpl, anchor=2
+        target, place[0], place[1], configuration=configuration, template=tpl, anchor=2,
+        extra_configs=extra_configs,
     )
     sw.drawing.sw_finish(drawing)
     if table is None:

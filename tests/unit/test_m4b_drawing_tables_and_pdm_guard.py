@@ -85,16 +85,17 @@ def test_add_weldment_cut_list_uses_aesi_template_and_checks_part_view(monkeypat
     table = _FakeTable([["ITEM NO.", "QTY.", "DESCRIPTION", "LENGTH"], ["1", "2", "A500 TUBE", "12.00"]])
     used_tpl = []
 
-    def fake_insert(view, x, y, configuration="", template="", anchor=2, use_anchor=False):
+    def fake_insert(view, x, y, configuration="", template="", anchor=2, use_anchor=False, extra_configs=None):
         used_tpl.append(template)
         return table
 
     view = SimpleNamespace(Name="Drawing View1", ReferencedConfiguration="Default")
     monkeypatch.setattr(dt.sw.drawing_tables, "sw_sheet_tables_by_type", lambda d, t: [])
     monkeypatch.setattr(dt.sw.drawing_tables, "sw_insert_weldment_table", fake_insert)
+    monkeypatch.setattr(dt.sw.weldments, "sw_update_cut_list", lambda d: None)
     monkeypatch.setattr(dt.sw.drawing, "sw_finish", lambda d: None)
     monkeypatch.setattr(dwg, "views", lambda d: [view])
-    monkeypatch.setattr(dwg, "view_model", lambda v: (object(), 1, "frame.SLDPRT"))
+    monkeypatch.setattr(dwg, "view_model", lambda v: (SimpleNamespace(GetConfigurationNames=["Default<As Welded>"]), 1, "frame.SLDPRT"))
     monkeypatch.setattr(dwg, "sheet_size", lambda d: (0.4318, 0.2794, "B"))
     monkeypatch.setattr(dwg, "table_box", lambda t: None)
 
