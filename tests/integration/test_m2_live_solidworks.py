@@ -110,7 +110,7 @@ def test_live_m2_drawing_bottom_right_main_view_and_move(live_sw, close_created_
         "create_drawing",
         {"projection": "third", "end_view": "left", "sheet_size": "A3", "model_path": str(part_file)},
     )
-    dwg_title = dwg.data.get("document") or dwg.data.get("name")
+    dwg_title = dwg.data.get("drawing")
     if dwg_title:
         close_created_docs.append(dwg_title)
 
@@ -120,5 +120,6 @@ def test_live_m2_drawing_bottom_right_main_view_and_move(live_sw, close_created_
     views = _run_ok("list_drawing_views", {}).data.get("views", [])
     assert len(views) >= 3
     first_view = views[0]["name"]
-    cx, cy = views[0]["center_mm"]
+    x0, y0, x1, y1 = views[0]["on_sheet_mm"]
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
     _run_ok("move_drawing_view", {"view": first_view, "x_sheet": cx + 5.0, "y_sheet": cy, "unit": "mm"})
