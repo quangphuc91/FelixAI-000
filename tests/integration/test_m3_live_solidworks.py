@@ -99,7 +99,7 @@ def test_live_m3_multi_sheet_bom_isolation(live_sw, close_created_docs, tmp_path
 
     asm = _run_ok("create_new_assembly", {})
     close_created_docs.append(asm.data["name"])
-    _run_ok("add_component", {"filepath": str(part_file)})
+    _run_ok("add_component", {"filepath": str(part_file), "x": 0, "y": 0, "z": 0, "unit": "mm"})
 
     asm_file = tmp_path / "felixai_m3_bom_asm.SLDASM"
     _run_ok("save_document", {"filepath": str(asm_file)})
@@ -158,9 +158,9 @@ def test_live_m3_linear_pattern_out_of_body_rejected(live_sw, close_created_docs
     _run_ok("draw_rectangle", {"x1": 0, "y1": 0, "x2": 40, "y2": 30, "unit": "mm"})
     _run_ok("extrude_sketch", {"depth": 10, "unit": "mm"})
 
-    _run_ok("create_sketch_on_face", {"normal": "+z"})
-    _run_ok("draw_circle", {"cx": 10, "cy": 15, "radius": 3, "unit": "mm"})
-    cut = _run_ok("cut_extrude", {"through_all": True})
+    _run_ok("create_sketch", {"plane": "Front"})
+    _run_ok("draw_circle", {"x": 10, "y": 15, "radius": 3, "unit": "mm"})
+    cut = _run_ok("cut_extrude", {"end_condition": "through_all_both"})
     cut_name = cut.data["feature_name"]
 
     bad_pat = runner.run(
